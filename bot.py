@@ -22,6 +22,7 @@ INVITES_FILE = "invites_data.json"
 online_since = None
 latest_players_status = "EGRP | Online"
 presence_idx = 0
+stats_tick = 0
 last_online_state = None
 invite_cache: dict[int, dict[str, int]] = {}
 
@@ -303,7 +304,11 @@ class EGRPBot(commands.Bot):
 
     @tasks.loop(seconds=30)
     async def update_status_loop(self):
-        global latest_players_status, last_online_state
+        global latest_players_status, last_online_state, stats_tick
+        stats_tick += 1
+        if stats_tick % 10 == 0:
+            for g in self.guilds:
+                await update_dc_stats_channels(g)
         info = await asyncio.to_thread(query_samp, SERVER_IP, SERVER_PORT)
         is_online = bool(info and info.get("online"))
         if is_online:
@@ -637,6 +642,58 @@ async def unban_log(interaction: discord.Interaction, player_name: str, channel:
     await target_ch.send(embed=emb)
     await interaction.response.send_message(f"Unban notice posted in {target_ch.mention}", ephemeral=True)
 
+
+
+async def update_dc_stats_channels(guild: discord.Guild):
+    cfg = load_json(CONFIG_FILE)
+    fam_id = cfg.get("fam_vc_id")
+    bots_id = cfg.get("bots_vc_id")
+    if not fam_id and not bots_id:
+        return
+    humans = sum(1 for m in guild.members if not m.bot)
+    bots = sum(1 for m in guild.members if m.bot)
+    try:
+        if fam_id:
+            ch = guild.get_channel(fam_id)
+            if ch and ch.name != f"｜EGRP FAM: {humans}":
+                await ch.edit(name=f"｜EGRP FAM: {humans}")
+        if bots_id:
+            ch = guild.get_channel(bots_id)
+            if ch and ch.name != f"｜EGRP BOTS: {bots}":
+                await ch.edit(name=f"｜EGRP BOTS: {bots}")
+    except Exception as e:
+        print("DC stats update error:", e)
+
+
+@bot.tree.command(name="setup-dc-stats", description="Create styled 『 DC STATS 』 category with live member/bot counters (Owner only)")
+@app_commands.check(is_server_owner)
+async def setup_dc_stats(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    guild = interaction.guild
+    ow = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=True, connect=False),
+        guild.me: discord.PermissionOverwrite(view_channel=True, connect=True, manage_channels=True),
+    }
+    cat = await guild.create_category("『 DC STATS 』", overwrites=ow, position=0)
+    vc_online = await guild.create_voice_channel("🟢online", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╭──────────☪", category=cat, overwrites=ow)
+    humans = sum(1 for m in guild.members if not m.bot)
+    bots = sum(1 for m in guild.members if m.bot)
+    vc_fam = await guild.create_voice_channel(f"｜EGRP FAM: {humans}", category=cat, overwrites=ow)
+    vc_bots = await guild.create_voice_channel(f"｜EGRP BOTS: {bots}", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╰──────────☪", category=cat, overwrites=ow)
+
+    if guild.voice_client:
+        await guild.voice_client.move_to(vc_online)
+    else:
+        await vc_online.connect(self_deaf=True, self_mute=True, reconnect=True)
+
+    cfg = load_json(CONFIG_FILE)
+    cfg["vc_id"] = vc_online.id
+    cfg["fam_vc_id"] = vc_fam.id
+    cfg["bots_vc_id"] = vc_bots.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.followup.send("Created `『 DC STATS 』` and joined `🟢online`!", ephemeral=True)
 
 @bot.tree.command(name="joinvc", description="Join a Voice Channel 24/7 (Owner only)")
 @app_commands.check(is_server_owner)
