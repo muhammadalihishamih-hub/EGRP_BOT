@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import os
 import socket
@@ -15,11 +16,29 @@ SERVER_IP = os.getenv("SAMP_IP", "188.165.192.24")
 SERVER_PORT = int(os.getenv("SAMP_PORT", "3505"))
 RCON_PASSWORD = os.getenv("SAMP_RCON", "")
 CONFIG_FILE = "status_config.json"
+INVITES_FILE = "invites_data.json"
 # ==========================================
 
 online_since = None
 latest_players_status = "EGRP | Online"
 presence_idx = 0
+last_online_state = None
+invite_cache: dict[int, dict[str, int]] = {}
+
+
+def load_json(path: str) -> dict:
+    if os.path.exists(path):
+        try:
+            with open(path, "r") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def save_json(path: str, data: dict):
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
 
 
 def query_samp(ip: str, port: int, timeout: float = 3.0):
@@ -32,32 +51,9 @@ def query_samp(ip: str, port: int, timeout: float = 3.0):
         data, _ = sock.recvfrom(4096)
         if len(data) < 11 or data[:4] != b"SAMP" or data[10:11] != b"i":
             return None
-        pos = 11
-        passworded = data[pos]
-        pos += 1
+        pos = 12
         players, max_players = struct.unpack_from("<HH", data, pos)
-        pos += 4
-
-        def read_str():
-            nonlocal pos
-            (length,) = struct.unpack_from("<I", data, pos)
-            pos += 4
-            s = data[pos : pos + length].decode("latin1", errors="replace")
-            pos += length
-            return s
-
-        hostname = read_str()
-        gamemode = read_str()
-        language = read_str()
-        return {
-            "online": True,
-            "passworded": bool(passworded),
-            "players": players,
-            "max_players": max_players,
-            "hostname": hostname,
-            "gamemode": gamemode,
-            "language": language,
-        }
+        return {"online": True, "players": players, "max_players": max_players}
     except Exception:
         return None
     finally:
@@ -136,9 +132,7 @@ def format_uptime(start_ts: float | None) -> str:
     secs = max(0, int(time.time() - start_ts))
     hrs, rem = divmod(secs, 3600)
     mins = rem // 60
-    if hrs > 0:
-        return f"{hrs} hrs, {mins} mins"
-    return f"{mins} mins"
+    return f"{hrs} hrs, {mins} mins" if hrs > 0 else f"{mins} mins"
 
 
 def build_embed(info: dict | None) -> discord.Embed:
@@ -158,7 +152,7 @@ def build_embed(info: dict | None) -> discord.Embed:
         uptime_text = "```Offline```"
 
     embed = discord.Embed(
-        title="E M E R A L D   G R A N D   R O L E P L A Y",
+        title="EMERALD GRAND ROLEPLAY",
         description="The ultimate roleplay experience where your story comes to life",
         color=color,
         timestamp=discord.utils.utcnow(),
@@ -176,41 +170,99 @@ class StatusView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(
-        label="Copy IP",
-        emoji="📋",
-        style=discord.ButtonStyle.secondary,
-        custom_id="egrp_copy_ip",
-    )
+    @discord.ui.button(label="Copy IP", emoji="📋", style=discord.ButtonStyle.secondary, custom_id="egrp_copy_ip")
     async def copy_ip(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message(
-            f"`{SERVER_IP}:{SERVER_PORT}`", ephemeral=True
-        )
+        await interaction.response.send_message(f"`{SERVER_IP}:{SERVER_PORT}`", ephemeral=True)
 
-    @discord.ui.button(
-        label="Refresh",
-        emoji="🔄",
-        style=discord.ButtonStyle.primary,
-        custom_id="egrp_refresh",
-    )
+    @discord.ui.button(label="Refresh", emoji="🔄", style=discord.ButtonStyle.primary, custom_id="egrp_refresh")
     async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
         info = await asyncio.to_thread(query_samp, SERVER_IP, SERVER_PORT)
-        embed = build_embed(info)
-        await interaction.message.edit(embed=embed, view=self)
+        await interaction.message.edit(embed=build_embed(info), view=self)
         await interaction.followup.send("Server status refreshed!", ephemeral=True)
 
 
-def load_config():
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, "r") as f:
-            return json.load(f)
-    return {}
+async def open_ticket_channel(interaction: discord.Interaction, ticket_type: str):
+    guild = interaction.guild
+    user = interaction.user
+    safe_name = "".join(c for c in user.name.lower() if c.isalnum() or c == "-")[:15] or "user"
+    ch_name = f"{ticket_type.lower().replace(' ', '-')}-{safe_name}"
+
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True),
+    }
+    if guild.owner:
+        overwrites[guild.owner] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+
+    cfg = load_json(CONFIG_FILE)
+    admin_role_id = cfg.get("admin_role_id")
+    if admin_role_id:
+        role = guild.get_role(admin_role_id)
+        if role:
+            overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+
+    channel = await guild.create_text_channel(name=ch_name, overwrites=overwrites, reason=f"{ticket_type} Ticket")
+    embed = discord.Embed(
+        title=f"{ticket_type} Ticket",
+        description=f"Hello {user.mention}, please explain your **{ticket_type}** details below. Staff will assist you shortly.",
+        color=0x00E676,
+    )
+    embed.set_footer(text="Emerald Grand RP Ticket System")
+    await channel.send(content=user.mention, embed=embed, view=CloseTicketView())
+    await interaction.followup.send(f"Ticket created: {channel.mention}", ephemeral=True)
 
 
-def save_config(cfg):
-    with open(CONFIG_FILE, "w") as f:
-        json.dump(cfg, f)
+class CloseTicketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Close Ticket", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="egrp_close_ticket")
+    async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("Closing ticket in 3 seconds...")
+        await asyncio.sleep(3)
+        await interaction.channel.delete(reason="Ticket closed")
+
+
+class FRPTicketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="FRP", style=discord.ButtonStyle.primary, custom_id="egrp_t_frp")
+    async def frp(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await open_ticket_channel(interaction, "FRP")
+
+    @discord.ui.button(label="GANG FRP", style=discord.ButtonStyle.secondary, custom_id="egrp_t_gfrp")
+    async def gang_frp(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await open_ticket_channel(interaction, "GANG FRP")
+
+    @discord.ui.button(label="FACTION FRP", style=discord.ButtonStyle.secondary, custom_id="egrp_t_ffrp")
+    async def faction_frp(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await open_ticket_channel(interaction, "FACTION FRP")
+
+
+class VIPTicketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="VIP", style=discord.ButtonStyle.danger, custom_id="egrp_t_vip")
+    async def vip(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await open_ticket_channel(interaction, "VIP Donation")
+
+
+class FactionTicketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="FACTION APPLICATION", style=discord.ButtonStyle.primary, custom_id="egrp_t_faction")
+    async def faction(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await open_ticket_channel(interaction, "Faction Application")
 
 
 def is_server_owner(i: discord.Interaction) -> bool:
@@ -220,10 +272,14 @@ def is_server_owner(i: discord.Interaction) -> bool:
 class EGRPBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
-        super().__init__(command_prefix="!", intents=intents)
+        intents.members = True
+        intents.invites = True
+        intents.message_content = True
+        super().__init__(command_prefix=";", intents=intents)
 
     async def setup_hook(self):
-        self.add_view(StatusView())
+        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView()]:
+            self.add_view(v)
         await self.tree.sync()
         self.update_status_loop.start()
         self.rotate_presence_loop.start()
@@ -247,24 +303,83 @@ class EGRPBot(commands.Bot):
 
     @tasks.loop(seconds=30)
     async def update_status_loop(self):
-        global latest_players_status
+        global latest_players_status, last_online_state
         info = await asyncio.to_thread(query_samp, SERVER_IP, SERVER_PORT)
-        if info and info.get("online"):
+        is_online = bool(info and info.get("online"))
+        if is_online:
             latest_players_status = f"EGRP | {info['players']}/{info['max_players']} Players"
         else:
             latest_players_status = "EGRP | Server Offline"
 
-        cfg = load_config()
+        cfg = load_json(CONFIG_FILE)
+
+        # Back Online / Offline announcement
+        if last_online_state is not None and is_online != last_online_state:
+            ann_ch_id = cfg.get("announce_channel_id")
+            if ann_ch_id:
+                try:
+                    ach = self.get_channel(ann_ch_id) or await self.fetch_channel(ann_ch_id)
+                    if is_online:
+                        emb = discord.Embed(
+                            title="CITY ANNOUNCEMENT",
+                            description=f"**EMERALD GRAND ROLEPLAY IS BACK ONLINE!**\nConnect: `{SERVER_IP}:{SERVER_PORT}`",
+                            color=0x00E676,
+                        )
+                        emb.set_footer(text="Emerald Grand Roleplay")
+                        await ach.send(content="**EMERALD GRAND ROLEPLAY is Back Online!**", embed=emb)
+                    else:
+                        emb = discord.Embed(
+                            title="CITY ANNOUNCEMENT",
+                            description="**EMERALD GRAND ROLEPLAY IS CURRENTLY OFFLINE / RESTARTING.**",
+                            color=0xFF3B30,
+                        )
+                        await ach.send(embed=emb)
+                except Exception as e:
+                    print("Announce error:", e)
+        last_online_state = is_online
+
+        # 24/7 VC auto-reconnect
+        vc_id = cfg.get("vc_id")
+        if vc_id:
+            try:
+                vc = self.get_channel(vc_id) or await self.fetch_channel(vc_id)
+                if isinstance(vc, discord.VoiceChannel) and (not vc.guild.voice_client or not vc.guild.voice_client.is_connected()):
+                    await vc.connect(self_deaf=True, self_mute=True, reconnect=True)
+            except Exception as e:
+                print("VC reconnect error:", e)
+
+        # Admin Voice Status auto-update
+        avc_ch = cfg.get("admin_vc_channel_id")
+        avc_msg = cfg.get("admin_vc_msg_id")
+        admin_role_id = cfg.get("admin_role_id")
+        if avc_ch and avc_msg:
+            try:
+                ch = self.get_channel(avc_ch) or await self.fetch_channel(avc_ch)
+                m = await ch.fetch_message(avc_msg)
+                guild = ch.guild
+                admins_in_vc = []
+                for vc in guild.voice_channels:
+                    for mem in vc.members:
+                        if (admin_role_id and any(r.id == admin_role_id for r in mem.roles)) or mem.guild_permissions.administrator:
+                            if not mem.bot:
+                                admins_in_vc.append(f"• {mem.mention} — in **{vc.name}**")
+                desc = "\n".join(admins_in_vc) if admins_in_vc else "No admins currently connected to voice."
+                aemb = discord.Embed(title="Admin Voice Status", description=desc, color=0x00E676 if admins_in_vc else 0x2B2D31, timestamp=discord.utils.utcnow())
+                aemb.set_footer(text=f"{len(admins_in_vc)} admins online in VC")
+                await m.edit(embed=aemb)
+            except Exception as e:
+                print("Admin VC update error:", e)
+
+        # Server Status embed auto-update
         ch_id = cfg.get("channel_id")
         msg_id = cfg.get("message_id")
-        if not ch_id or not msg_id:
-            return
-        try:
-            channel = self.get_channel(ch_id) or await self.fetch_channel(ch_id)
-            msg = await channel.fetch_message(msg_id)
-            await msg.edit(embed=build_embed(info), view=StatusView())
-        except Exception as e:
-            print("Failed to update status message:", e)
+        if ch_id and msg_id:
+            try:
+                channel = self.get_channel(ch_id) or await self.fetch_channel(ch_id)
+                msg = await channel.fetch_message(msg_id)
+                await msg.edit(embed=build_embed(info), view=StatusView())
+            except Exception as e:
+                print("Failed to update status message:", e)
 
     @update_status_loop.before_loop
     async def before_loop(self):
@@ -277,16 +392,276 @@ bot = EGRPBot()
 @bot.event
 async def on_ready():
     print(f"Logged in as {bot.user} (ID: {bot.user.id})")
+    for g in bot.guilds:
+        try:
+            invs = await g.invites()
+            invite_cache[g.id] = {inv.code: inv.uses or 0 for inv in invs}
+        except Exception:
+            pass
 
 
-@bot.tree.command(name="setup-status", description="Post the live Emerald Grand RP server status panel")
+@bot.event
+async def on_member_join(member: discord.Member):
+    g = member.guild
+    try:
+        new_invs = await g.invites()
+    except Exception:
+        return
+    old_map = invite_cache.get(g.id, {})
+    inviter = None
+    for inv in new_invs:
+        if (inv.uses or 0) > old_map.get(inv.code, 0):
+            inviter = inv.inviter
+            break
+    invite_cache[g.id] = {inv.code: inv.uses or 0 for inv in new_invs}
+    if inviter:
+        data = load_json(INVITES_FILE)
+        gdata = data.setdefault(str(g.id), {})
+        u = gdata.setdefault(str(inviter.id), {"total": 0, "left": 0, "fake": 0, "invited": []})
+        is_fake = (discord.utils.utcnow() - member.created_at).days < 7
+        u["total"] += 1
+        if is_fake:
+            u["fake"] += 1
+        if member.id not in u["invited"]:
+            u["invited"].append(member.id)
+        gdata[f"by_{member.id}"] = inviter.id
+        save_json(INVITES_FILE, data)
+
+
+@bot.event
+async def on_member_remove(member: discord.Member):
+    data = load_json(INVITES_FILE)
+    gdata = data.get(str(member.guild.id), {})
+    inviter_id = gdata.get(f"by_{member.id}")
+    if inviter_id and str(inviter_id) in gdata:
+        gdata[str(inviter_id)]["left"] += 1
+        save_json(INVITES_FILE, data)
+
+
+def get_invite_embed(guild: discord.Guild, target: discord.Member) -> discord.Embed:
+    data = load_json(INVITES_FILE).get(str(guild.id), {})
+    u = data.get(str(target.id), {"total": 0, "left": 0, "fake": 0})
+    pts = max(0, u["total"] - u["left"] - u["fake"])
+    emb = discord.Embed(
+        title=f"Invites for {target.display_name}",
+        description=f"{target.mention} has **{pts}** invites",
+        color=0x00E676,
+    )
+    emb.set_thumbnail(url=target.display_avatar.url)
+    emb.add_field(name="Total Invites", value=f"**{u['total']}**", inline=False)
+    emb.add_field(name="Fake Invites", value=f"**{u['fake']}**", inline=False)
+    emb.add_field(name="Left Invites", value=f"**{u['left']}**", inline=False)
+    emb.add_field(name="⭐ Points", value=f"**{pts}**", inline=False)
+    return emb
+
+
+@bot.command(name="myinv")
+async def myinv_prefix(ctx: commands.Context, member: discord.Member = None):
+    target = member or ctx.author
+    await ctx.reply(embed=get_invite_embed(ctx.guild, target))
+
+
+@bot.tree.command(name="invites", description="Check invite stats for yourself or a member")
+async def invites_slash(interaction: discord.Interaction, member: discord.Member = None):
+    target = member or interaction.user
+    await interaction.response.send_message(embed=get_invite_embed(interaction.guild, target))
+
+
+@bot.tree.command(name="invite-leaderboard", description="Show top inviters leaderboard")
+async def invite_lb(interaction: discord.Interaction):
+    gdata = load_json(INVITES_FILE).get(str(interaction.guild_id), {})
+    rows = []
+    for k, v in gdata.items():
+        if k.startswith("by_") or not isinstance(v, dict):
+            continue
+        pts = max(0, v.get("total", 0) - v.get("left", 0) - v.get("fake", 0))
+        rows.append((pts, v.get("total", 0), int(k)))
+    rows.sort(reverse=True)
+    medals = ["🥇", "🥈", "🥉"]
+    lines = []
+    for idx, (pts, tot, uid) in enumerate(rows[:10], 1):
+        prefix = medals[idx - 1] if idx <= 3 else f"**{idx}.**"
+        lines.append(f"{prefix} <@{uid}>\n✉️ **{tot}** • ⭐ **{pts}**")
+    emb = discord.Embed(
+        title="🏆 Invite Leaderboard",
+        description="\n\n".join(lines) if lines else "No invites tracked yet.",
+        color=0x00E676,
+    )
+    await interaction.response.send_message(embed=emb)
+
+
+@bot.tree.command(name="setup-status", description="Post live EGRP server status panel (Owner only)")
 @app_commands.check(is_server_owner)
 async def setup_status(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     info = await asyncio.to_thread(query_samp, SERVER_IP, SERVER_PORT)
     msg = await interaction.channel.send(embed=build_embed(info), view=StatusView())
-    save_config({"channel_id": interaction.channel_id, "message_id": msg.id})
+    cfg = load_json(CONFIG_FILE)
+    cfg["channel_id"] = interaction.channel_id
+    cfg["message_id"] = msg.id
+    save_json(CONFIG_FILE, cfg)
     await interaction.followup.send("Live server status panel created!", ephemeral=True)
+
+
+@bot.tree.command(name="set-announce-channel", description="Set channel for Back Online announcements (Owner only)")
+@app_commands.check(is_server_owner)
+async def set_ann(interaction: discord.Interaction, channel: discord.TextChannel):
+    cfg = load_json(CONFIG_FILE)
+    cfg["announce_channel_id"] = channel.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.response.send_message(f"Server status announcements set to {channel.mention}", ephemeral=True)
+
+
+@bot.tree.command(name="setup-admin-vc", description="Post live Admin Voice Status panel (Owner only)")
+@app_commands.check(is_server_owner)
+async def setup_admin_vc(interaction: discord.Interaction, admin_role: discord.Role = None):
+    await interaction.response.defer(ephemeral=True)
+    emb = discord.Embed(title="Admin Voice Status", description="Checking admin voice channels...", color=0x2B2D31)
+    msg = await interaction.channel.send(embed=emb)
+    cfg = load_json(CONFIG_FILE)
+    cfg["admin_vc_channel_id"] = interaction.channel_id
+    cfg["admin_vc_msg_id"] = msg.id
+    if admin_role:
+        cfg["admin_role_id"] = admin_role.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.followup.send("Admin Voice Status panel created!", ephemeral=True)
+
+
+@bot.tree.command(name="setup-frp-ticket", description="Post FRP Ticket panel (Owner only)")
+@app_commands.check(is_server_owner)
+async def setup_frp(interaction: discord.Interaction):
+    emb = discord.Embed(title="FRP Tickets", description="Click a button below to open an FRP report ticket.", color=0x5865F2)
+    emb.set_footer(text="Emerald Grand RP Ticket System")
+    await interaction.channel.send(embed=emb, view=FRPTicketView())
+    await interaction.response.send_message("FRP Ticket panel posted!", ephemeral=True)
+
+
+@bot.tree.command(name="setup-vip-ticket", description="Post VIP Donation Ticket panel (Owner only)")
+@app_commands.check(is_server_owner)
+async def setup_vip(interaction: discord.Interaction):
+    emb = discord.Embed(title="Donation Ticket", description="Click **VIP** below to open a donation/VIP ticket.", color=0xFF3B30)
+    emb.set_footer(text="Emerald Grand RP Ticket System")
+    await interaction.channel.send(embed=emb, view=VIPTicketView())
+    await interaction.response.send_message("VIP Ticket panel posted!", ephemeral=True)
+
+
+@bot.tree.command(name="setup-faction-ticket", description="Post Faction Application Ticket panel (Owner only)")
+@app_commands.check(is_server_owner)
+async def setup_faction(interaction: discord.Interaction):
+    emb = discord.Embed(title="Faction Apply", description="Click **FACTION APPLICATION** below to apply for a faction.", color=0x5865F2)
+    emb.set_footer(text="Emerald Grand RP Ticket System")
+    await interaction.channel.send(embed=emb, view=FactionTicketView())
+    await interaction.response.send_message("Faction Apply panel posted!", ephemeral=True)
+
+
+@bot.tree.command(name="official-links", description="Post Official Links embed (Owner only)")
+@app_commands.check(is_server_owner)
+async def official_links(
+    interaction: discord.Interaction,
+    discord_url: str,
+    whatsapp_channel: str = "",
+    whatsapp_group: str = "",
+    instagram: str = "",
+    store_url: str = "",
+):
+    lines = []
+    if whatsapp_channel:
+        lines.append(f"**WHATSAPP CHANNEL**\n[Click to join]({whatsapp_channel})")
+    if whatsapp_group:
+        lines.append(f"**WHATSAPP GROUP**\n[Click to join]({whatsapp_group})")
+    lines.append(f"**DISCORD**\n[Click to join]({discord_url})")
+    if store_url:
+        lines.append(f"**EGRP STORE**\n[Click to join]({store_url})")
+    if instagram:
+        lines.append(f"**INSTAGRAM**\n[Click to join]({instagram})")
+    emb = discord.Embed(
+        title="EMERALD GRAND ROLEPLAY — OFFICIAL LINKS",
+        description="\n\n".join(lines),
+        color=0x00E676,
+    )
+    emb.set_footer(text="Emerald Grand Roleplay Management")
+    await interaction.channel.send(embed=emb)
+    await interaction.response.send_message("Official links posted!", ephemeral=True)
+
+
+
+@bot.tree.command(name="rule", description="Post formatted rules in any channel (Owner only)")
+@app_commands.check(is_server_owner)
+async def rule_cmd(
+    interaction: discord.Interaction,
+    title: str,
+    rules_text: str,
+    channel: discord.TextChannel = None,
+    color: str = "red",
+):
+    target = channel or interaction.channel
+    colors = {"red": 0xFF3B30, "green": 0x00E676, "blue": 0x5865F2, "gold": 0xF1C40F}
+    col = colors.get(color.lower(), 0xFF3B30)
+    parts = [p.strip() for p in rules_text.replace("\\n", "|").replace("\n", "|").split("|") if p.strip()]
+    formatted = "\n\n".join(f"🔴 {p}" for p in parts)
+    emb = discord.Embed(title=title.upper(), description=formatted, color=col)
+    emb.set_author(name="EGRP MANAGEMENT")
+    await target.send(embed=emb)
+    await interaction.response.send_message(f"Rules posted in {target.mention}!", ephemeral=True)
+
+@bot.tree.command(name="pd-rules", description="Post Police Rules embed (Owner only)")
+@app_commands.check(is_server_owner)
+async def pd_rules(interaction: discord.Interaction):
+    rules = [
+        "🔴 **BEING A POLICE OFFICER IS A PRIVILEGE:** Experience diverse and engaging RP scenarios.",
+        "🔴 **STRICT RULE COMPLIANCE:** Police officers must strictly adhere to all PD rules.",
+        "🔴 **NO ILLEGAL ACTIVITIES:** Officers are prohibited from engaging in illegal activities.",
+        "🔴 **FEARLESS ROLEPLAY:** Remain fearless and professional in RP scenarios.",
+        "🔴 **AVOID FAVOURITISM:** Never use the police role to assist friends unfairly.",
+        "🔴 **ACTIVE MICROPHONE REQUIRED:** An active microphone is mandatory for all officers.",
+        "🔴 **EQUIPMENT MANAGEMENT:** Store all equipment in the locker before going off duty.",
+        "🔴 **LIMITED EXECUTION RIGHTS:** Allowed only under rare circumstances by senior officers.",
+    ]
+    emb = discord.Embed(title="POLICE RULES", description="\n\n".join(rules), color=0xFF3B30)
+    emb.set_author(name="EGRP MANAGEMENT")
+    await interaction.channel.send(embed=emb)
+    await interaction.response.send_message("Police Rules posted!", ephemeral=True)
+
+
+@bot.tree.command(name="unban-log", description="Post an Unban Notice log (Owner only)")
+@app_commands.check(is_server_owner)
+async def unban_log(interaction: discord.Interaction, player_name: str, channel: discord.TextChannel = None):
+    target_ch = channel or interaction.channel
+    now_str = datetime.datetime.utcnow().strftime("%A, %d %B %Y %H:%M UTC")
+    emb = discord.Embed(
+        title="UNBAN NOTICE",
+        description=f"**Player:** {player_name}\n**Unbanned By:** {interaction.user.mention}\n**Unbanned Date:** {now_str}",
+        color=0x00E676,
+    )
+    emb.set_footer(text="Emerald Grand Roleplay | Admin Logs")
+    await target_ch.send(embed=emb)
+    await interaction.response.send_message(f"Unban notice posted in {target_ch.mention}", ephemeral=True)
+
+
+@bot.tree.command(name="joinvc", description="Join a Voice Channel 24/7 (Owner only)")
+@app_commands.check(is_server_owner)
+async def joinvc_cmd(interaction: discord.Interaction, channel: discord.VoiceChannel):
+    await interaction.response.defer(ephemeral=True)
+    if interaction.guild.voice_client:
+        await interaction.guild.voice_client.move_to(channel)
+    else:
+        await channel.connect(self_deaf=True, self_mute=True, reconnect=True)
+    cfg = load_json(CONFIG_FILE)
+    cfg["vc_id"] = channel.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.followup.send(f"Joined **{channel.name}** 24/7!", ephemeral=True)
+
+
+@bot.tree.command(name="leavevc", description="Leave the Voice Channel (Owner only)")
+@app_commands.check(is_server_owner)
+async def leavevc_cmd(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    cfg = load_json(CONFIG_FILE)
+    cfg.pop("vc_id", None)
+    save_json(CONFIG_FILE, cfg)
+    if interaction.guild.voice_client:
+        await interaction.guild.voice_client.disconnect(force=True)
+    await interaction.followup.send("Left Voice Channel.", ephemeral=True)
 
 
 @bot.tree.command(name="players", description="Show online players in Emerald Grand RP")
@@ -297,15 +672,11 @@ async def players_cmd(interaction: discord.Interaction):
         await interaction.followup.send("No players online (or server offline).")
         return
     lines = [f"`[{p['id']}]` **{p['name']}** — Score: {p['score']} | Ping: {p['ping']}ms" for p in plist[:25]]
-    embed = discord.Embed(
-        title=f"Online Players ({len(plist)})",
-        description="\n".join(lines),
-        color=0x00E676,
-    )
+    embed = discord.Embed(title=f"Online Players ({len(plist)})", description="\n".join(lines), color=0x00E676)
     await interaction.followup.send(embed=embed)
 
 
-@bot.tree.command(name="rcon", description="Run any SA-MP RCON command on the server (Owner only)")
+@bot.tree.command(name="rcon", description="Run any SA-MP RCON command (Owner only)")
 @app_commands.check(is_server_owner)
 async def rcon_cmd(interaction: discord.Interaction, command: str):
     await interaction.response.defer(ephemeral=True)
@@ -314,7 +685,7 @@ async def rcon_cmd(interaction: discord.Interaction, command: str):
     await interaction.followup.send(f"```\n{out[:1900]}\n```", ephemeral=True)
 
 
-@bot.tree.command(name="say", description="Send an in-game server announcement (Owner only)")
+@bot.tree.command(name="say", description="Send an in-game announcement (Owner only)")
 @app_commands.check(is_server_owner)
 async def say_cmd(interaction: discord.Interaction, message: str):
     await interaction.response.defer(ephemeral=True)
@@ -322,7 +693,7 @@ async def say_cmd(interaction: discord.Interaction, message: str):
     await interaction.followup.send(f"Sent to server: `{message}`", ephemeral=True)
 
 
-@bot.tree.command(name="kick-ingame", description="Kick a player ID from the SA-MP server (Owner only)")
+@bot.tree.command(name="kick-ingame", description="Kick a player ID in-game (Owner only)")
 @app_commands.check(is_server_owner)
 async def kick_ig(interaction: discord.Interaction, player_id: int):
     await interaction.response.defer(ephemeral=True)
@@ -330,7 +701,7 @@ async def kick_ig(interaction: discord.Interaction, player_id: int):
     await interaction.followup.send(f"Kick sent for ID {player_id}: `{' '.join(res) or 'OK'}`", ephemeral=True)
 
 
-@bot.tree.command(name="ban-ingame", description="Ban a player ID from the SA-MP server (Owner only)")
+@bot.tree.command(name="ban-ingame", description="Ban a player ID in-game (Owner only)")
 @app_commands.check(is_server_owner)
 async def ban_ig(interaction: discord.Interaction, player_id: int):
     await interaction.response.defer(ephemeral=True)
@@ -338,7 +709,7 @@ async def ban_ig(interaction: discord.Interaction, player_id: int):
     await interaction.followup.send(f"Ban sent for ID {player_id}: `{' '.join(res) or 'OK'}`", ephemeral=True)
 
 
-@bot.tree.command(name="restart-ingame", description="Restart SA-MP gamemode (gmx) (Owner only)")
+@bot.tree.command(name="restart-ingame", description="Restart SA-MP gamemode (Owner only)")
 @app_commands.check(is_server_owner)
 async def restart_ig(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
@@ -346,7 +717,7 @@ async def restart_ig(interaction: discord.Interaction):
     await interaction.followup.send("SA-MP gamemode restart (`gmx`) sent!", ephemeral=True)
 
 
-@bot.tree.command(name="clear", description="Delete messages in this Discord channel (Owner only)")
+@bot.tree.command(name="clear", description="Delete messages in this channel (Owner only)")
 @app_commands.check(is_server_owner)
 async def clear_cmd(interaction: discord.Interaction, amount: int = 10):
     await interaction.response.defer(ephemeral=True)
