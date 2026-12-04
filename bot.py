@@ -676,17 +676,17 @@ async def setup_dc_stats(interaction: discord.Interaction):
     }
     cat = await guild.create_category("『 DC STATS 』", overwrites=ow, position=0)
     vc_online = await guild.create_voice_channel("🟢online", category=cat, overwrites=ow)
-    await guild.create_voice_channel("╭──────────☪", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╭──────────⚜️", category=cat, overwrites=ow)
     humans = sum(1 for m in guild.members if not m.bot)
     bots = sum(1 for m in guild.members if m.bot)
     vc_fam = await guild.create_voice_channel(f"｜EGRP FAM: {humans}", category=cat, overwrites=ow)
     vc_bots = await guild.create_voice_channel(f"｜EGRP BOTS: {bots}", category=cat, overwrites=ow)
-    await guild.create_voice_channel("╰──────────☪", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╰──────────⚜️", category=cat, overwrites=ow)
 
     if guild.voice_client:
         await guild.voice_client.move_to(vc_online)
     else:
-        await vc_online.connect(self_deaf=True, self_mute=True, reconnect=True)
+        await vc_online.connect(self_deaf=False, self_mute=False, reconnect=False)
 
     cfg = load_json(CONFIG_FILE)
     cfg["vc_id"] = vc_online.id
