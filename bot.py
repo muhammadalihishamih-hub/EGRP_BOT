@@ -266,6 +266,35 @@ class FactionTicketView(discord.ui.View):
         await open_ticket_channel(interaction, "Faction Application")
 
 
+
+class WhitelistReviewView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Approve", emoji="✅", style=discord.ButtonStyle.success, custom_id="egrp_wl_approve")
+    async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not is_server_owner(interaction):
+            await interaction.response.send_message("Only the Server Owner can approve whitelists.", ephemeral=True)
+            return
+        emb = interaction.message.embeds[0]
+        emb.color = 0x00E676
+        emb.title = "✅ WHITELIST APPROVED"
+        emb.set_footer(text=f"Approved by {interaction.user.display_name}")
+        await interaction.message.edit(embed=emb, view=None)
+        await interaction.response.send_message("Whitelist Approved!", ephemeral=True)
+
+    @discord.ui.button(label="Reject", emoji="❌", style=discord.ButtonStyle.danger, custom_id="egrp_wl_reject")
+    async def reject(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not is_server_owner(interaction):
+            await interaction.response.send_message("Only the Server Owner can reject whitelists.", ephemeral=True)
+            return
+        emb = interaction.message.embeds[0]
+        emb.color = 0xFF3B30
+        emb.title = "❌ WHITELIST REJECTED"
+        emb.set_footer(text=f"Rejected by {interaction.user.display_name}")
+        await interaction.message.edit(embed=emb, view=None)
+        await interaction.response.send_message("Whitelist Rejected.", ephemeral=True)
+
 def is_server_owner(i: discord.Interaction) -> bool:
     return i.guild is not None and i.user.id == i.guild.owner_id
 
@@ -279,7 +308,7 @@ class EGRPBot(commands.Bot):
         super().__init__(command_prefix=";", intents=intents)
 
     async def setup_hook(self):
-        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView()]:
+        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView(), WhitelistReviewView()]:
             self.add_view(v)
         await self.tree.sync()
         self.update_status_loop.start()
@@ -349,7 +378,7 @@ class EGRPBot(commands.Bot):
             try:
                 vc = self.get_channel(vc_id) or await self.fetch_channel(vc_id)
                 if isinstance(vc, discord.VoiceChannel) and (not vc.guild.voice_client or not vc.guild.voice_client.is_connected()):
-                    await vc.connect(self_deaf=True, self_mute=True, reconnect=True)
+                    await vc.connect(self_deaf=True, self_mute=False, reconnect=True)
             except Exception as e:
                 print("VC reconnect error:", e)
 
@@ -676,17 +705,17 @@ async def setup_dc_stats(interaction: discord.Interaction):
     }
     cat = await guild.create_category("『 DC STATS 』", overwrites=ow, position=0)
     vc_online = await guild.create_voice_channel("🟢online", category=cat, overwrites=ow)
-    await guild.create_voice_channel("╭──────────⚜️", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╭──────────☪", category=cat, overwrites=ow)
     humans = sum(1 for m in guild.members if not m.bot)
     bots = sum(1 for m in guild.members if m.bot)
     vc_fam = await guild.create_voice_channel(f"｜EGRP FAM: {humans}", category=cat, overwrites=ow)
     vc_bots = await guild.create_voice_channel(f"｜EGRP BOTS: {bots}", category=cat, overwrites=ow)
-    await guild.create_voice_channel("╰──────────⚜️", category=cat, overwrites=ow)
+    await guild.create_voice_channel("╰──────────☪", category=cat, overwrites=ow)
 
     if guild.voice_client:
         await guild.voice_client.move_to(vc_online)
     else:
-        await vc_online.connect(self_deaf=False, self_mute=False, reconnect=False)
+        await vc_online.connect(self_deaf=True, self_mute=False, reconnect=True)
 
     cfg = load_json(CONFIG_FILE)
     cfg["vc_id"] = vc_online.id
@@ -702,7 +731,7 @@ async def joinvc_cmd(interaction: discord.Interaction, channel: discord.VoiceCha
     if interaction.guild.voice_client:
         await interaction.guild.voice_client.move_to(channel)
     else:
-        await channel.connect(self_deaf=True, self_mute=True, reconnect=True)
+        await channel.connect(self_deaf=True, self_mute=False, reconnect=True)
     cfg = load_json(CONFIG_FILE)
     cfg["vc_id"] = channel.id
     save_json(CONFIG_FILE, cfg)
@@ -782,6 +811,30 @@ async def clear_cmd(interaction: discord.Interaction, amount: int = 10):
     await interaction.followup.send(f"Deleted {len(deleted)} messages.", ephemeral=True)
 
 
+
+@bot.tree.command(name="set-whitelist-channel", description="Set channel to receive website whitelist applications (Owner only)")
+@app_commands.check(is_server_owner)
+async def set_wl_ch(interaction: discord.Interaction, channel: discord.TextChannel):
+    cfg = load_json(CONFIG_FILE)
+    cfg["wl_channel_id"] = channel.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.response.send_message(f"Whitelist applications will be sent to {channel.mention}", ephemeral=True)
+
+
+@bot.tree.command(name="whitelist-panel", description="Post the Whitelist Apply website link panel (Owner only)")
+@app_commands.check(is_server_owner)
+async def wl_panel(interaction: discord.Interaction, website_url: str = "https://egrp-bot.onrender.com/whitelist"):
+    emb = discord.Embed(
+        title="EMERALD GRAND ROLEPLAY — WHITELIST APPLY",
+        description="Click the button below to submit your **EGRP Whitelist Application** on our official website.",
+        color=0x00E676,
+    )
+    emb.set_footer(text="Emerald Grand Roleplay Management")
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Apply for Whitelist", emoji="📝", url=website_url))
+    await interaction.channel.send(embed=emb, view=view)
+    await interaction.response.send_message("Whitelist panel posted!", ephemeral=True)
+
 @bot.tree.error
 async def on_app_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     msg = "Only the Server Owner can use this command." if isinstance(error, app_commands.CheckFailure) else f"Error: {error}"
@@ -789,6 +842,87 @@ async def on_app_error(interaction: discord.Interaction, error: app_commands.App
         await interaction.followup.send(msg, ephemeral=True)
     else:
         await interaction.response.send_message(msg, ephemeral=True)
+
+
+
+WHITELIST_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Emerald Grand Roleplay — Whitelist Application</title>
+<style>
+  body { margin:0; font-family: 'Segoe UI', sans-serif; background: #07140f; color: #e8f5e9; display:flex; justify-content:center; padding:24px 12px; }
+  .card { width:100%; max-width:560px; background:#0d2119; border:1px solid #1b4332; border-radius:14px; padding:26px; box-shadow:0 10px 30px rgba(0,0,0,0.5); }
+  h1 { margin:0 0 6px; color:#00e676; font-size:22px; text-align:center; letter-spacing:1px; }
+  p.sub { margin:0 0 20px; color:#95b8a8; text-align:center; font-size:13px; }
+  label { display:block; margin:12px 0 6px; font-size:13px; font-weight:600; color:#b7e4c7; }
+  input, textarea { width:100%; box-sizing:border-box; padding:10px 12px; border-radius:8px; border:1px solid #2d6a4f; background:#081610; color:#fff; font-size:14px; }
+  textarea { min-height:76px; resize:vertical; }
+  button { width:100%; margin-top:18px; padding:12px; border:none; border-radius:8px; background:#00c853; color:#04150c; font-weight:700; font-size:15px; cursor:pointer; }
+  button:hover { background:#00e676; }
+  .ok { background:#1b4332; color:#b7e4c7; padding:14px; border-radius:8px; text-align:center; margin-top:14px; font-weight:600; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>EMERALD GRAND ROLEPLAY</h1>
+    <p class="sub">Official Whitelist Application Portal • 188.165.192.24:3505</p>
+    <form method="POST" action="/whitelist">
+      <label>In-Game RP Name (First_Last) *</label>
+      <input name="rp_name" placeholder="e.g. Jos_Perero" required />
+      <label>Discord Username *</label>
+      <input name="discord_user" placeholder="e.g. jos_perero" required />
+      <label>Character Age *</label>
+      <input name="age" type="number" min="16" max="80" placeholder="22" required />
+      <label>What is RDM & VDM? *</label>
+      <textarea name="rdm_vdm" placeholder="Explain RDM and VDM..." required></textarea>
+      <label>What is Metagaming & Powergaming? *</label>
+      <textarea name="mg_pg" placeholder="Explain Metagaming and Powergaming..." required></textarea>
+      <label>Character Backstory *</label>
+      <textarea name="story" placeholder="Write a short backstory for your character..." required></textarea>
+      <button type="submit">Submit Whitelist Application</button>
+    </form>
+  </div>
+</body>
+</html>"""
+
+
+async def handle_wl_get(request):
+    return web.Response(text=WHITELIST_HTML, content_type="text/html")
+
+
+async def handle_wl_post(request):
+    data = await request.post()
+    rp_name = str(data.get("rp_name", "")).strip()
+    dc_user = str(data.get("discord_user", "")).strip()
+    age = str(data.get("age", "")).strip()
+    rdm_vdm = str(data.get("rdm_vdm", "")).strip()
+    mg_pg = str(data.get("mg_pg", "")).strip()
+    story = str(data.get("story", "")).strip()
+
+    cfg = load_json(CONFIG_FILE)
+    ch_id = cfg.get("wl_channel_id")
+    if ch_id:
+        try:
+            ch = bot.get_channel(ch_id) or await bot.fetch_channel(ch_id)
+            emb = discord.Embed(title="📝 NEW WHITELIST APPLICATION", color=0xF1C40F, timestamp=discord.utils.utcnow())
+            emb.add_field(name="RP Name", value=rp_name or "-", inline=True)
+            emb.add_field(name="Discord", value=dc_user or "-", inline=True)
+            emb.add_field(name="Age", value=age or "-", inline=True)
+            emb.add_field(name="RDM & VDM", value=rdm_vdm[:1000] or "-", inline=False)
+            emb.add_field(name="Metagaming & Powergaming", value=mg_pg[:1000] or "-", inline=False)
+            emb.add_field(name="Backstory", value=story[:1000] or "-", inline=False)
+            emb.set_footer(text="Emerald Grand RP Whitelist System")
+            await ch.send(embed=emb, view=WhitelistReviewView())
+        except Exception as e:
+            print("Whitelist post error:", e)
+
+    done_html = WHITELIST_HTML.replace(
+        "</form>",
+        '</form><div class="ok">✅ Application submitted! Staff will review it in Discord soon.</div>',
+    )
+    return web.Response(text=done_html, content_type="text/html")
 
 
 async def handle_health(request):
@@ -802,6 +936,8 @@ async def main():
 
     app = web.Application()
     app.router.add_route("*", "/", handle_health)
+    app.router.add_get("/whitelist", handle_wl_get)
+    app.router.add_post("/whitelist", handle_wl_post)
     runner = web.AppRunner(app)
     await runner.setup()
     port = int(os.environ.get("PORT", 10000))
