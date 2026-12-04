@@ -373,7 +373,7 @@ async def main():
         return
 
     app = web.Application()
-    app.router.add_get("/", handle_health)
+    app.router.add_route("*", "/", handle_health)
     runner = web.AppRunner(app)
     await runner.setup()
     port = int(os.environ.get("PORT", 10000))
