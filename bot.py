@@ -438,6 +438,31 @@ async def on_ready():
 async def on_member_join(member: discord.Member):
     g = member.guild
     try:
+        wch = g.get_channel(1578381754807615632) or await bot.fetch_channel(1578381754807615632)
+        if wch:
+            emb = discord.Embed(
+                title="\U0001f451 Welcome to Emerald Grand Roleplay [EGRP]!",
+                description=(
+                    f"Hey {member.mention}, welcome to the **EGRP Family**! \U0001f389\n\n"
+                    "We're excited to have you here. Get ready for an amazing roleplay experience!\n\n"
+                    "\U0001f4dc **Read the Server Rules** before jumping in\n"
+                    "\U0001f465 **Meet our Community** in general chat\n"
+                    "\U0001f3ae **Get Whitelisted** & start your RP journey!\n\n"
+                    f"**Member Count:** #{g.member_count}"
+                ),
+                color=0x00FF66,
+            )
+            emb.set_thumbnail(url=member.display_avatar.url)
+            emb.set_footer(text="EMERALD GRAND ROLEPLAY [EGRP] \u2022 Enjoy your stay!")
+            if os.path.exists("welcome.png"):
+                f = discord.File("welcome.png", filename="welcome.png")
+                emb.set_image(url="attachment://welcome.png")
+                await wch.send(content=f"Welcome {member.mention}!", embed=emb, file=f)
+            else:
+                await wch.send(content=f"Welcome {member.mention}!", embed=emb)
+    except Exception as e:
+        print("Welcome error:", e)
+    try:
         new_invs = await g.invites()
     except Exception:
         return
