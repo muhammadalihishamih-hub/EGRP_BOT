@@ -576,23 +576,25 @@ async def on_member_join(member: discord.Member):
         if inv_ch_id:
             ich = g.get_channel(inv_ch_id) or await bot.fetch_channel(inv_ch_id)
             if ich:
+                emb = discord.Embed(
+                    title="📥 Member Joined",
+                    color=0x00E676,
+                    timestamp=discord.utils.utcnow(),
+                )
+                emb.set_thumbnail(url=member.display_avatar.url)
+                emb.add_field(name="👤 User", value=member.mention, inline=False)
+                emb.add_field(name="🏷️ Name", value=f"{member.display_name} (@{member.name})", inline=False)
                 if inviter:
                     data = load_json(INVITES_FILE)
                     u = data.get(str(g.id), {}).get(str(inviter.id), {"total": 1, "left": 0, "fake": 0})
                     pts = max(0, u.get("total", 0) - u.get("left", 0) - u.get("fake", 0))
-                    msg_text = (
-                        f"✨ **Welcome, {member.mention}!** 🎉\n"
-                        f"🤝 **Invited by:** {inviter.mention}\n"
-                        f"📊 **Total Invites:** **{pts}**\n"
-                        f"Glad to have you here at **Emerald Grand Roleplay [EGRP]**! Enjoy your stay 🚀"
-                    )
+                    emb.add_field(name="👥 Invited By", value=inviter.mention, inline=False)
+                    emb.add_field(name="📊 Total Invites", value=str(pts), inline=False)
                 else:
-                    msg_text = (
-                        f"✨ **Welcome, {member.mention}!** 🎉\n"
-                        f"🤝 **Invited by:** Unknown / Direct Link\n"
-                        f"Glad to have you here at **Emerald Grand Roleplay [EGRP]**! Enjoy your stay 🚀"
-                    )
-                await ich.send(msg_text)
+                    emb.add_field(name="👥 Invited By", value="Unknown / Direct Link", inline=False)
+                emb.add_field(name="👥 Member Count", value=str(g.member_count), inline=False)
+                emb.set_footer(text="Emerald Grand Roleplay [EGRP]")
+                await ich.send(embed=emb)
     except Exception as e:
         print("Invite log error:", e)
 
