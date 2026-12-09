@@ -720,6 +720,25 @@ def build_ign_sticky_embed(guild: discord.Guild | None) -> discord.Embed:
     emb.set_footer(text="Emerald Grand Roleplay [EGRP] • In-Game Name Guide")
     return emb
 
+@bot.tree.command(name="set-ig-wl-role", description="Set the Discord IG Whitelist role (Admin/Owner only)")
+async def set_ig_wl_role(interaction: discord.Interaction, role: discord.Role):
+    if not is_wl_staff(interaction):
+        await interaction.response.send_message("Only Admins or the Server Owner can set this role.", ephemeral=True)
+        return
+    cfg = load_json(CONFIG_FILE)
+    cfg["ig_wl_role_id"] = role.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.response.send_message(f"IG Whitelist role set to {role.mention}!", ephemeral=True)
+
+@bot.tree.command(name="ig-whitelist", description="Whitelist a player In-Game by Firstname_Lastname (Admin/Owner only)")
+async def ig_whitelist_cmd(interaction: discord.Interaction, username: str):
+    if not is_wl_staff(interaction):
+        await interaction.response.send_message("Only Admins or the Server Owner can use this.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    res = await asyncio.to_thread(send_rcon, SERVER_IP, SERVER_PORT, RCON_PASSWORD, f"igwl {username.strip()}")
+    await interaction.followup.send(f"Sent In-Game Whitelist for `{username.strip()}` (`{res or 'OK'}`)", ephemeral=True)
+
 @bot.tree.command(name="set-ign-channel", description="Set sticky In-Game Names channel (Admin/Owner only)")
 async def set_ign_channel(interaction: discord.Interaction, channel: discord.TextChannel):
     if not is_wl_staff(interaction):
@@ -796,6 +815,27 @@ async def on_message(message: discord.Message):
     try:
         cfg = load_json(CONFIG_FILE)
         if message.guild and message.channel.id == cfg.get("ign_channel_id"):
+            ign_text = (message.content or "").strip()
+            if re.fullmatch(r"[A-Za-z]{2,15}_[A-Za-z]{2,15}", ign_text):
+                ig_role_id = cfg.get("ig_wl_role_id")
+                has_ig_role = isinstance(message.author, discord.Member) and (
+                    (ig_role_id and any(r.id == ig_role_id for r in message.author.roles))
+                    or any("ig" in r.name.lower() and "whitelist" in r.name.lower() for r in message.author.roles)
+                    or message.author.id == message.guild.owner_id
+                    or message.author.guild_permissions.administrator
+                )
+                if has_ig_role:
+                    await asyncio.to_thread(send_rcon, SERVER_IP, SERVER_PORT, RCON_PASSWORD, f"igwl {ign_text}")
+                    try:
+                        await message.add_reaction("✅")
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        await message.add_reaction("❌")
+                        await message.reply(f"{message.author.mention} You need the **IG Whitelist** role in Discord first!", delete_after=15)
+                    except Exception:
+                        pass
             old_id = cfg.get("ign_sticky_msg_id")
             if old_id:
                 try:
