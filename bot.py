@@ -1,3 +1,4 @@
+import re
 import asyncio
 import datetime
 import json
@@ -731,10 +732,67 @@ async def set_ign_channel(interaction: discord.Interaction, channel: discord.Tex
     save_json(CONFIG_FILE, cfg)
     await interaction.response.send_message(f"In-Game Names sticky guide set in {channel.mention}!", ephemeral=True)
 
+OTHER_RP_SAFE_SINGLE = {
+    "egrp", "sharp", "warp", "corp", "harp", "carp", "tarp", "chirp",
+    "slurp", "burp", "usurp", "scarp", "rearp", "group",
+}
+OTHER_RP_SAFE_PREV = {
+    "emerald", "grand", "egrp", "fear", "fail", "non", "power", "meta",
+    "pd", "egpd", "ems", "gang", "mafia", "police", "doctor", "good",
+    "real", "best", "proper", "serious", "quality", "hard", "fun",
+    "start", "new", "full", "ic", "ooc", "text", "voice", "samp",
+    "in", "for", "the", "this", "that", "our", "my", "your", "any",
+    "some", "no", "do", "to", "of", "with", "about", "like", "is",
+    "was", "are", "be", "get", "got", "join", "play", "playing",
+    "love", "enjoy", "great", "amazing", "nice", "bad", "poor", "low",
+    "high", "heavy", "light", "strict", "lite", "mini", "super", "pure",
+    "true", "basic", "normal", "regular", "daily", "active", "passive",
+    "combat", "random", "casual", "actual", "clean", "smooth", "slow", "fast",
+}
+
+def detects_other_rp(text: str) -> str | None:
+    t = re.sub(r"[^a-z0-9\s]", " ", text.lower())
+    words = t.split()
+    for idx, w in enumerate(words):
+        if len(w) >= 4 and w.endswith("rp") and w not in OTHER_RP_SAFE_SINGLE:
+            return w
+        if w in ("rp", "roleplay") and idx > 0:
+            prev = words[idx - 1]
+            if prev not in OTHER_RP_SAFE_PREV and not prev.isdigit():
+                return f"{prev} {w}"
+    return None
+
 @bot.event
 async def on_message(message: discord.Message):
     if message.author.bot:
         return
+    if message.guild and isinstance(message.author, discord.Member):
+        is_staff = (
+            message.author.id == message.guild.owner_id
+            or message.author.guild_permissions.administrator
+            or any("admin" in r.name.lower() for r in message.author.roles)
+        )
+        if not is_staff:
+            hit = detects_other_rp(message.content or "")
+            if hit:
+                try:
+                    await message.delete()
+                except Exception:
+                    pass
+                try:
+                    wemb = discord.Embed(
+                        title="⚠️ WARNING • OTHER RP SERVER MENTION",
+                        description=(
+                            f"{message.author.mention}, mentioning other RP servers (`{hit}`) is not allowed here!\n"
+                            "Only **Emerald Grand Roleplay [EGRP]** is permitted. Repeated violations may lead to a mute or ban."
+                        ),
+                        color=0xFF3B30,
+                    )
+                    wemb.set_footer(text="Emerald Grand Roleplay [EGRP] Auto-Mod")
+                    await message.channel.send(content=message.author.mention, embed=wemb)
+                except Exception as e:
+                    print("RP warn error:", e)
+                return
     try:
         cfg = load_json(CONFIG_FILE)
         if message.guild and message.channel.id == cfg.get("ign_channel_id"):
