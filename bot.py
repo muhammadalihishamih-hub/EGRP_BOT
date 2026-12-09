@@ -697,6 +697,61 @@ async def self_role_panel(
         await interaction.channel.send(embed=emb, view=SelfRoleView())
     await interaction.response.send_message("Self-role panel posted!", ephemeral=True)
 
+def build_ign_sticky_embed(guild: discord.Guild | None) -> discord.Embed:
+    emb = discord.Embed(
+        title="📝 Firstname_Lastname",
+        description=(
+            "**Allowed Names Like This:** `Jos_Perero`, `Ameen_Khan`\n"
+            "Always use a realistic name. The names should be real-life based RP names.\n\n"
+            "**Not Allowed Names:**\n"
+            "Using words like `God`, `Gaming`, `Jod`, `Bro`, `Mr`, `Yt`, `Lord`, `Toxic`, "
+            "numbers, or single-word names are **not allowed!**\n\n"
+            "✅ - Whitelisted In-Game\n"
+            "❌ - Non-RP Name\n"
+            "🔒 - Name Already Taken\n"
+            "⚠️ - Account Not Registered In-Game\n\n"
+            "**PUT YOUR IN-GAME NAME HERE AFTER REGISTERING TO GET WHITELIST**"
+        ),
+        color=0x00E676,
+    )
+    if guild and guild.icon:
+        emb.set_thumbnail(url=guild.icon.url)
+    emb.set_footer(text="Emerald Grand Roleplay [EGRP] • In-Game Name Guide")
+    return emb
+
+@bot.tree.command(name="set-ign-channel", description="Set sticky In-Game Names channel (Admin/Owner only)")
+async def set_ign_channel(interaction: discord.Interaction, channel: discord.TextChannel):
+    if not is_wl_staff(interaction):
+        await interaction.response.send_message("Only Admins or the Server Owner can set this channel.", ephemeral=True)
+        return
+    cfg = load_json(CONFIG_FILE)
+    cfg["ign_channel_id"] = channel.id
+    msg = await channel.send(embed=build_ign_sticky_embed(interaction.guild))
+    cfg["ign_sticky_msg_id"] = msg.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.response.send_message(f"In-Game Names sticky guide set in {channel.mention}!", ephemeral=True)
+
+@bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot:
+        return
+    try:
+        cfg = load_json(CONFIG_FILE)
+        if message.guild and message.channel.id == cfg.get("ign_channel_id"):
+            old_id = cfg.get("ign_sticky_msg_id")
+            if old_id:
+                try:
+                    old_msg = await message.channel.fetch_message(old_id)
+                    await old_msg.delete()
+                except Exception:
+                    pass
+            new_msg = await message.channel.send(embed=build_ign_sticky_embed(message.guild))
+            cfg["ign_sticky_msg_id"] = new_msg.id
+            save_json(CONFIG_FILE, cfg)
+    except Exception as e:
+        print("IGN sticky error:", e)
+    await bot.process_commands(message)
+
 @bot.event
 async def on_member_remove(member: discord.Member):
     data = load_json(INVITES_FILE)
