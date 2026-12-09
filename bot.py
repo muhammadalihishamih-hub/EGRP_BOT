@@ -273,20 +273,68 @@ class WhitelistReviewView(discord.ui.View):
 
     @discord.ui.button(label="Approve", emoji="✅", style=discord.ButtonStyle.success, custom_id="egrp_wl_approve")
     async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not is_server_owner(interaction):
-            await interaction.response.send_message("Only the Server Owner can approve whitelists.", ephemeral=True)
+        if not is_wl_staff(interaction):
+            await interaction.response.send_message("Only Admins or the Server Owner can approve whitelists.", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         emb = interaction.message.embeds[0]
+        dc_val = ""
+        for fld in emb.fields:
+            if fld.name.lower() == "discord":
+                dc_val = (fld.value or "").strip()
+                break
+
+        role_status = ""
+        if interaction.guild and dc_val and dc_val != "-":
+            q = dc_val.lstrip("@").lower()
+            target_member = None
+            if q.isdigit():
+                target_member = interaction.guild.get_member(int(q))
+            elif q.startswith("<@") and q.endswith(">"):
+                uid = q.strip("<@!>")
+                if uid.isdigit():
+                    target_member = interaction.guild.get_member(int(uid))
+            if target_member is None:
+                for m in interaction.guild.members:
+                    if (
+                        m.name.lower() == q
+                        or (m.global_name and m.global_name.lower() == q)
+                        or m.display_name.lower() == q
+                        or str(m).lower() == q
+                    ):
+                        target_member = m
+                        break
+
+            wl_role = discord.utils.get(interaction.guild.roles, name="ᴅᴄ ᴡʜɪᴛᴇʟɪꜱᴛᴇᴅ")
+            if wl_role is None:
+                for r in interaction.guild.roles:
+                    if r.name.strip().lower() in ("dc whitelisted", "ᴅᴄ ᴡʜɪᴛᴇʟɪꜱᴛᴇᴅ"):
+                        wl_role = r
+                        break
+
+            if wl_role is None:
+                role_status = " (Warning: Role 'ᴅᴄ ᴡʜɪᴛᴇʟɪꜱᴛᴇᴅ' not found)"
+            elif target_member is None:
+                role_status = f" (Warning: Member '{dc_val}' not found in server)"
+            else:
+                try:
+                    await target_member.add_roles(wl_role, reason=f"Whitelist approved by {interaction.user}")
+                    role_status = f" & gave {wl_role.name} to {target_member.mention}"
+                except discord.Forbidden:
+                    role_status = " (Warning: Bot role is below 'ᴅᴄ ᴡʜɪᴛᴇʟɪꜱᴛᴇᴅ' — move Bot role higher in Server Settings)"
+                except Exception as e:
+                    role_status = f" (Role error: {e})"
+
         emb.color = 0x00E676
         emb.title = "✅ WHITELIST APPROVED"
         emb.set_footer(text=f"Approved by {interaction.user.display_name}")
         await interaction.message.edit(embed=emb, view=None)
-        await interaction.response.send_message("Whitelist Approved!", ephemeral=True)
+        await interaction.followup.send(f"Whitelist Approved!{role_status}", ephemeral=True)
 
     @discord.ui.button(label="Reject", emoji="❌", style=discord.ButtonStyle.danger, custom_id="egrp_wl_reject")
     async def reject(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not is_server_owner(interaction):
-            await interaction.response.send_message("Only the Server Owner can reject whitelists.", ephemeral=True)
+        if not is_wl_staff(interaction):
+            await interaction.response.send_message("Only Admins or the Server Owner can reject whitelists.", ephemeral=True)
             return
         emb = interaction.message.embeds[0]
         emb.color = 0xFF3B30
@@ -297,6 +345,18 @@ class WhitelistReviewView(discord.ui.View):
 
 def is_server_owner(i: discord.Interaction) -> bool:
     return i.guild is not None and i.user.id == i.guild.owner_id
+
+def is_wl_staff(i: discord.Interaction) -> bool:
+    if i.guild is None:
+        return False
+    if i.user.id == i.guild.owner_id:
+        return True
+    if isinstance(i.user, discord.Member):
+        if i.user.guild_permissions.administrator:
+            return True
+        if any("admin" in r.name.lower() for r in i.user.roles):
+            return True
+    return False
 
 
 class EGRPBot(commands.Bot):
