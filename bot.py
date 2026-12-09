@@ -570,6 +570,42 @@ async def on_member_join(member: discord.Member):
         gdata[f"by_{member.id}"] = inviter.id
         save_json(INVITES_FILE, data)
 
+    try:
+        cfg = load_json(CONFIG_FILE)
+        inv_ch_id = cfg.get("invite_channel_id")
+        if inv_ch_id:
+            ich = g.get_channel(inv_ch_id) or await bot.fetch_channel(inv_ch_id)
+            if ich:
+                if inviter:
+                    data = load_json(INVITES_FILE)
+                    u = data.get(str(g.id), {}).get(str(inviter.id), {"total": 1, "left": 0, "fake": 0})
+                    pts = max(0, u.get("total", 0) - u.get("left", 0) - u.get("fake", 0))
+                    msg_text = (
+                        f"✨ **Welcome, {member.mention}!** 🎉\n"
+                        f"🤝 **Invited by:** {inviter.mention}\n"
+                        f"📊 **Total Invites:** **{pts}**\n"
+                        f"Glad to have you here at **Emerald Grand Roleplay [EGRP]**! Enjoy your stay 🚀"
+                    )
+                else:
+                    msg_text = (
+                        f"✨ **Welcome, {member.mention}!** 🎉\n"
+                        f"🤝 **Invited by:** Unknown / Direct Link\n"
+                        f"Glad to have you here at **Emerald Grand Roleplay [EGRP]**! Enjoy your stay 🚀"
+                    )
+                await ich.send(msg_text)
+    except Exception as e:
+        print("Invite log error:", e)
+
+
+@bot.tree.command(name="set-invite-channel", description="Set channel for Invite Tracker logs (Admin/Owner only)")
+async def set_invite_channel(interaction: discord.Interaction, channel: discord.TextChannel):
+    if not is_wl_staff(interaction):
+        await interaction.response.send_message("Only Admins or the Server Owner can set the invite channel.", ephemeral=True)
+        return
+    cfg = load_json(CONFIG_FILE)
+    cfg["invite_channel_id"] = channel.id
+    save_json(CONFIG_FILE, cfg)
+    await interaction.response.send_message(f"Invite Tracker logs will be sent to {channel.mention}.", ephemeral=True)
 
 @bot.event
 async def on_member_remove(member: discord.Member):
