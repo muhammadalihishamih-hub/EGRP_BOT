@@ -358,6 +358,18 @@ def is_wl_staff(i: discord.Interaction) -> bool:
             return True
     return False
 
+def is_wl_staff(i: discord.Interaction) -> bool:
+    if i.guild is None:
+        return False
+    if i.user.id == i.guild.owner_id:
+        return True
+    if isinstance(i.user, discord.Member):
+        if i.user.guild_permissions.administrator:
+            return True
+        if any("admin" in r.name.lower() for r in i.user.roles):
+            return True
+    return False
+
 
 class EGRPBot(commands.Bot):
     def __init__(self):
