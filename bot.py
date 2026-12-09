@@ -892,38 +892,60 @@ WHITELIST_HTML = """<!DOCTYPE html>
 <body>
   <div class="card">
     <h1>EMERALD GRAND ROLEPLAY</h1>
-    <p class="sub">Official Whitelist Application Portal • 188.165.192.24:3505</p>
-    <form method="POST" action="/whitelist">
-      <label>In-Game RP Name (First_Last) *</label>
-      <input name="rp_name" placeholder="e.g. Jos_Perero" required />
-      <label>Discord Username *</label>
-      <input name="discord_user" placeholder="e.g. jos_perero" required />
-      <label>Character Age *</label>
-      <input name="age" type="number" min="16" max="80" placeholder="22" required />
-      <label>What is RDM & VDM? *</label>
-      <textarea name="rdm_vdm" placeholder="Explain RDM and VDM..." required></textarea>
-      <label>What is Metagaming & Powergaming? *</label>
-      <textarea name="mg_pg" placeholder="Explain Metagaming and Powergaming..." required></textarea>
-      <label>Character Backstory *</label>
-      <textarea name="story" placeholder="Write a short backstory for your character..." required></textarea>
-      <button type="submit">Submit Whitelist Application</button>
-    </form>
-  </div>
+    <p class="sub">Official Whitelist Application Portal</p>
+        <form method="POST" action="/whitelist">
+            <label>OOC Name (Real Name)</label>
+            <input name="ooc_name" placeholder="e.g. Muhammed Ali" required />
+            <label>OOC Age</label>
+            <input name="ooc_age" type="number" min="13" max="99" placeholder="e.g. 19" required />
+            <label>Discord Username</label>
+            <input name="discord_user" placeholder="e.g. jos_perero" required />
+            <label>In-Game RP Name (Firstname_Lastname)</label>
+            <input name="rp_name" placeholder="e.g. Jos_Perero (Realistic name only)" required />
+            <label>Character Age</label>
+            <input name="age" type="number" min="16" max="80" placeholder="22" required />
+            <label>Previous RP Experience</label>
+            <textarea name="experience" placeholder="Share your previous SA-MP / FiveM RP experience, servers played, or if you are new..." required></textarea>
+            <label>1. What is IC &amp; OOC, and when should you use (( ))?</label>
+            <textarea name="ic_ooc" placeholder="Explain In-Character vs Out-Of-Character..." required></textarea>
+            <label>2. Explain Powergaming (PG) &amp; Metagaming (MG) with examples</label>
+            <textarea name="mg_pg" placeholder="Explain PG and MG..." required></textarea>
+            <label>3. What is the New Life Rule (NLR)?</label>
+            <textarea name="nlr" placeholder="What should you do if your character dies or gets knocked unconscious?" required></textarea>
+            <label>4. Explain RDM &amp; VDM</label>
+            <textarea name="rdm_vdm" placeholder="Explain Random Deathmatch and Vehicle Deathmatch..." required></textarea>
+            <label>5. What is Cop Baiting &amp; Combat Logging?</label>
+            <textarea name="cop_combat" placeholder="Explain Cop Baiting, Combat Logging, and what to do if you crash..." required></textarea>
+            <label>6. Explain Fear RP</label>
+            <textarea name="fear_rp" placeholder="How should your character act when facing weapons or multiple threats?" required></textarea>
+            <label>7. Name Rules, Exploiting &amp; Community Rules</label>
+            <textarea name="rules_behavior" placeholder="What should you do if you find a bug/glitch or see harassment? Give a valid RP name example." required></textarea>
+            <label>8. Character Backstory</label>
+            <textarea name="story" placeholder="Write a short backstory for your character..." required></textarea>
+            <button type="submit">Submit Whitelist Application</button>
+        </form>
+    </div>
 </body>
 </html>"""
-
 
 async def handle_wl_get(request):
     return web.Response(text=WHITELIST_HTML, content_type="text/html")
 
-
 async def handle_wl_post(request):
     data = await request.post()
-    rp_name = str(data.get("rp_name", "")).strip()
+    ooc_name = str(data.get("ooc_name", "")).strip()
+    ooc_age = str(data.get("ooc_age", "")).strip()
     dc_user = str(data.get("discord_user", "")).strip()
+    rp_name = str(data.get("rp_name", "")).strip()
     age = str(data.get("age", "")).strip()
-    rdm_vdm = str(data.get("rdm_vdm", "")).strip()
+    experience = str(data.get("experience", "")).strip()
+    ic_ooc = str(data.get("ic_ooc", "")).strip()
     mg_pg = str(data.get("mg_pg", "")).strip()
+    nlr = str(data.get("nlr", "")).strip()
+    rdm_vdm = str(data.get("rdm_vdm", "")).strip()
+    cop_combat = str(data.get("cop_combat", "")).strip()
+    fear_rp = str(data.get("fear_rp", "")).strip()
+    rules_behavior = str(data.get("rules_behavior", "")).strip()
     story = str(data.get("story", "")).strip()
 
     cfg = load_json(CONFIG_FILE)
@@ -932,12 +954,20 @@ async def handle_wl_post(request):
         try:
             ch = bot.get_channel(ch_id) or await bot.fetch_channel(ch_id)
             emb = discord.Embed(title="📝 NEW WHITELIST APPLICATION", color=0xF1C40F, timestamp=discord.utils.utcnow())
-            emb.add_field(name="RP Name", value=rp_name or "-", inline=True)
+            emb.add_field(name="OOC Name", value=ooc_name or "-", inline=True)
+            emb.add_field(name="OOC Age", value=ooc_age or "-", inline=True)
             emb.add_field(name="Discord", value=dc_user or "-", inline=True)
-            emb.add_field(name="Age", value=age or "-", inline=True)
-            emb.add_field(name="RDM & VDM", value=rdm_vdm[:1000] or "-", inline=False)
-            emb.add_field(name="Metagaming & Powergaming", value=mg_pg[:1000] or "-", inline=False)
-            emb.add_field(name="Backstory", value=story[:1000] or "-", inline=False)
+            emb.add_field(name="RP Name", value=rp_name or "-", inline=True)
+            emb.add_field(name="IC Age", value=age or "-", inline=True)
+            emb.add_field(name="RP Experience", value=experience[:450] or "-", inline=False)
+            emb.add_field(name="IC & OOC", value=ic_ooc[:450] or "-", inline=False)
+            emb.add_field(name="PG & MG", value=mg_pg[:450] or "-", inline=False)
+            emb.add_field(name="New Life Rule (NLR)", value=nlr[:450] or "-", inline=False)
+            emb.add_field(name="RDM & VDM", value=rdm_vdm[:450] or "-", inline=False)
+            emb.add_field(name="Cop Baiting & Combat Logging", value=cop_combat[:450] or "-", inline=False)
+            emb.add_field(name="Fear RP", value=fear_rp[:450] or "-", inline=False)
+            emb.add_field(name="Name, Exploits & Community Rules", value=rules_behavior[:450] or "-", inline=False)
+            emb.add_field(name="Backstory", value=story[:450] or "-", inline=False)
             emb.set_footer(text="Emerald Grand RP Whitelist System")
             await ch.send(embed=emb, view=WhitelistReviewView())
         except Exception as e:
