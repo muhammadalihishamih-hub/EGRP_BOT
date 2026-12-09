@@ -979,7 +979,7 @@ WHITELIST_HTML = """<!DOCTYPE html>
     <p class="sub">Official Whitelist Application Portal</p>
         <form method="POST" action="/whitelist">
             <label>OOC Name (Real Name)</label>
-            <input name="ooc_name" placeholder="e.g. Muhammed Ali" required />
+            <input name="ooc_name" placeholder="Enter your real name" required />
             <label>OOC Age</label>
             <input name="ooc_age" type="number" min="13" max="99" placeholder="e.g. 19" required />
             <label>Discord Username</label>
