@@ -383,6 +383,51 @@ def is_wl_staff(i: discord.Interaction) -> bool:
     return False
 
 
+class SelfRoleView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def _toggle(self, interaction: discord.Interaction, key: str, opposite_key: str):
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        cfg = load_json(CONFIG_FILE)
+        roles_cfg = cfg.get("self_roles", {})
+        rid = roles_cfg.get(key)
+        opp_id = roles_cfg.get(opposite_key)
+        role = interaction.guild.get_role(rid) if rid else None
+        if not role:
+            await interaction.response.send_message("Self-role is not configured yet. Ask an Admin to run /self-role-panel.", ephemeral=True)
+            return
+        try:
+            if role in interaction.user.roles:
+                await interaction.user.remove_roles(role, reason="Self-role toggle")
+                await interaction.response.send_message(f"Removed {role.mention}", ephemeral=True)
+            else:
+                if opp_id:
+                    opp_role = interaction.guild.get_role(opp_id)
+                    if opp_role and opp_role in interaction.user.roles:
+                        await interaction.user.remove_roles(opp_role, reason="Self-role switch")
+                await interaction.user.add_roles(role, reason="Self-role toggle")
+                await interaction.response.send_message(f"Added {role.mention}", ephemeral=True)
+        except discord.Forbidden:
+            await interaction.response.send_message("Bot role must be higher than self-roles in Server Settings -> Roles.", ephemeral=True)
+
+    @discord.ui.button(label="Male", emoji="👦", style=discord.ButtonStyle.secondary, custom_id="egrp_sr_male")
+    async def sr_male(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._toggle(interaction, "male", "female")
+
+    @discord.ui.button(label="Female", emoji="👧", style=discord.ButtonStyle.secondary, custom_id="egrp_sr_female")
+    async def sr_female(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._toggle(interaction, "female", "male")
+
+    @discord.ui.button(label="Mobile Player", emoji="📱", style=discord.ButtonStyle.secondary, custom_id="egrp_sr_mobile")
+    async def sr_mobile(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._toggle(interaction, "mobile", "pc")
+
+    @discord.ui.button(label="PC Player", emoji="🖥️", style=discord.ButtonStyle.secondary, custom_id="egrp_sr_pc")
+    async def sr_pc(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._toggle(interaction, "pc", "mobile")
+
 class EGRPBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
@@ -392,7 +437,7 @@ class EGRPBot(commands.Bot):
         super().__init__(command_prefix=";", intents=intents)
 
     async def setup_hook(self):
-        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView(), WhitelistReviewView()]:
+        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView(), WhitelistReviewView(), SelfRoleView()]:
             self.add_view(v)
         await self.tree.sync()
         self.update_status_loop.start()
@@ -612,6 +657,45 @@ async def set_invite_channel(interaction: discord.Interaction, channel: discord.
     await interaction.response.send_message(f"Invite Tracker logs will be sent to {channel.mention}.", ephemeral=True)
 
 
+
+@bot.tree.command(name="self-role-panel", description="Post the EGRP Self-Role panel (Admin/Owner only)")
+async def self_role_panel(
+    interaction: discord.Interaction,
+    male: discord.Role,
+    female: discord.Role,
+    mobile: discord.Role,
+    pc: discord.Role,
+):
+    if not is_wl_staff(interaction):
+        await interaction.response.send_message("Only Admins or the Server Owner can post the self-role panel.", ephemeral=True)
+        return
+    cfg = load_json(CONFIG_FILE)
+    cfg["self_roles"] = {
+        "male": male.id,
+        "female": female.id,
+        "mobile": mobile.id,
+        "pc": pc.id,
+    }
+    save_json(CONFIG_FILE, cfg)
+    emb = discord.Embed(
+        title="🎭 TAKE YOUR ROLE",
+        description=(
+            "Click the buttons below to assign or remove your roles:\n\n"
+            f"👦 ─ {male.mention}\n"
+            f"👧 ─ {female.mention}\n"
+            f"📱 ─ {mobile.mention}\n"
+            f"🖥️ ─ {pc.mention}"
+        ),
+        color=0x00E676,
+    )
+    emb.set_footer(text="Emerald Grand Roleplay [EGRP] Self-Role System")
+    if os.path.exists("welcome.png"):
+        f = discord.File("welcome.png", filename="welcome.png")
+        emb.set_image(url="attachment://welcome.png")
+        await interaction.channel.send(embed=emb, file=f, view=SelfRoleView())
+    else:
+        await interaction.channel.send(embed=emb, view=SelfRoleView())
+    await interaction.response.send_message("Self-role panel posted!", ephemeral=True)
 
 @bot.event
 async def on_member_remove(member: discord.Member):
