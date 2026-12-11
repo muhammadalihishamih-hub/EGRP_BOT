@@ -429,6 +429,140 @@ class SelfRoleView(discord.ui.View):
     async def sr_pc(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._toggle(interaction, "pc", "mobile")
 
+
+# ==================== STAFF APPLICATION SYSTEM ====================
+STAFF_CONFIG_FILE = "staff_config.json"
+
+def load_staff_cfg():
+    try:
+        with open(STAFF_CONFIG_FILE, "r") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_staff_cfg(data):
+    with open(STAFF_CONFIG_FILE, "w") as f:
+        json.dump(data, f)
+
+class StaffApplyModal(discord.ui.Modal, title="EGRP Staff Application"):
+    q_name_age = discord.ui.TextInput(
+        label="1. In-Game Name & Real Age",
+        placeholder="Example: Jos_Perero | 19",
+        max_length=100,
+        required=True
+    )
+    q_active_exp = discord.ui.TextInput(
+        label="2. Daily Active Time & RP Experience",
+        placeholder="Example: 4-5 hours daily | 1 year SA-MP RP",
+        max_length=150,
+        required=True
+    )
+    q_rules = discord.ui.TextInput(
+        label="3. Explain Basic RP Rules (RDM, VDM, FailRP)",
+        placeholder="Write clearly in your own words...",
+        style=discord.TextStyle.paragraph,
+        max_length=400,
+        required=True
+    )
+    q_situation = discord.ui.TextInput(
+        label="4. If a player breaks rules/abuses, what will you do?",
+        placeholder="How will you handle the situation fairly?",
+        style=discord.TextStyle.paragraph,
+        max_length=400,
+        required=True
+    )
+    q_why = discord.ui.TextInput(
+        label="5. Why should we choose you as EGRP Staff?",
+        placeholder="Tell us how you can help Emerald Grand Roleplay...",
+        style=discord.TextStyle.paragraph,
+        max_length=400,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cfg = load_staff_cfg()
+        ch_id = cfg.get(str(interaction.guild_id))
+        ch = interaction.guild.get_channel(ch_id) if ch_id else interaction.channel
+        if not ch:
+            return await interaction.response.send_message("❌ Review channel not found. Ask Owner to run `/staffpanel` again.", ephemeral=True)
+
+        emb = discord.Embed(
+            title="📋 New Staff Application",
+            color=discord.Color.gold(),
+            timestamp=datetime.datetime.utcnow()
+        )
+        emb.set_author(name=f"{interaction.user} ({interaction.user.id})", icon_url=interaction.user.display_avatar.url)
+        emb.add_field(name="1. In-Game Name & Age", value=self.q_name_age.value, inline=False)
+        emb.add_field(name="2. Active Time & Experience", value=self.q_active_exp.value, inline=False)
+        emb.add_field(name="3. Basic RP Rules (RDM, VDM, FailRP)", value=self.q_rules.value, inline=False)
+        emb.add_field(name="4. Handling Rule Breakers", value=self.q_situation.value, inline=False)
+        emb.add_field(name="5. Why Choose You?", value=self.q_why.value, inline=False)
+        emb.add_field(name="Status", value="⏳ Pending Owner Review", inline=False)
+        emb.set_footer(text=f"Applicant ID: {interaction.user.id}")
+
+        await ch.send(embed=emb, view=StaffReviewView())
+        await interaction.response.send_message("✅ Your staff application has been submitted! The Server Owner will review it soon.", ephemeral=True)
+
+class StaffReviewView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def _handle_decision(self, interaction: discord.Interaction, accepted: bool):
+        if not interaction.guild or interaction.user.id != interaction.guild.owner_id:
+            return await interaction.response.send_message("❌ Only the Server Owner can accept or reject staff applications!", ephemeral=True)
+
+        emb = interaction.message.embeds[0]
+        applicant_id = None
+        if emb.footer and emb.footer.text and "Applicant ID:" in emb.footer.text:
+            try:
+                applicant_id = int(emb.footer.text.split("Applicant ID:")[1].strip())
+            except Exception:
+                pass
+
+        for idx, field in enumerate(emb.fields):
+            if field.name == "Status":
+                emb.set_field_at(
+                    idx,
+                    name="Status",
+                    value=f"{'✅ ACCEPTED' if accepted else '❌ REJECTED'} by {interaction.user.mention}",
+                    inline=False
+                )
+                break
+        emb.color = discord.Color.green() if accepted else discord.Color.red()
+
+        for item in self.children:
+            item.disabled = True
+        await interaction.response.edit_message(embed=emb, view=self)
+
+        if applicant_id:
+            member = interaction.guild.get_member(applicant_id)
+            if member:
+                try:
+                    msg = (
+                        "🎉 **Congratulations!** Your Staff Application for **Emerald Grand Roleplay** has been **ACCEPTED** by the Owner!"
+                        if accepted else
+                        "❌ Your Staff Application for **Emerald Grand Roleplay** was **REJECTED** this time. You can improve and apply again later."
+                    )
+                    await member.send(msg)
+                except Exception:
+                    pass
+
+    @discord.ui.button(label="Accept", style=discord.ButtonStyle.success, emoji="✅", custom_id="egrp_staff_accept")
+    async def accept_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._handle_decision(interaction, True)
+
+    @discord.ui.button(label="Reject", style=discord.ButtonStyle.danger, emoji="❌", custom_id="egrp_staff_reject")
+    async def reject_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._handle_decision(interaction, False)
+
+class StaffApplyPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Apply for Staff", style=discord.ButtonStyle.primary, emoji="📝", custom_id="egrp_staff_apply")
+    async def apply_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(StaffApplyModal())
+
 class EGRPBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
@@ -438,7 +572,7 @@ class EGRPBot(commands.Bot):
         super().__init__(command_prefix=";", intents=intents)
 
     async def setup_hook(self):
-        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView(), WhitelistReviewView(), SelfRoleView()]:
+        for v in [StatusView(), CloseTicketView(), FRPTicketView(), VIPTicketView(), FactionTicketView(), WhitelistReviewView(), SelfRoleView(), StaffApplyPanelView(), StaffReviewView()]:
             self.add_view(v)
         await self.tree.sync()
         self.update_status_loop.start()
@@ -551,6 +685,33 @@ class EGRPBot(commands.Bot):
 
 
 bot = EGRPBot()
+
+@bot.tree.command(name="staffpanel", description="Post the Staff Application panel (Owner Only)")
+@app_commands.describe(review_channel="Channel where submitted applications will be sent")
+async def staffpanel(interaction: discord.Interaction, review_channel: discord.TextChannel = None):
+    if not interaction.guild or interaction.user.id != interaction.guild.owner_id:
+        return await interaction.response.send_message("❌ Only the Server Owner can use this command!", ephemeral=True)
+    target = review_channel or interaction.channel
+    cfg = load_staff_cfg()
+    cfg[str(interaction.guild_id)] = target.id
+    save_staff_cfg(cfg)
+
+    emb = discord.Embed(
+        title="🛡️ Emerald Grand Roleplay — Staff Applications",
+        description=(
+            "Want to help keep **EGRP** fair, fun, and rule-abiding? Apply for the Staff Team below!\n\n"
+            "**Requirements:**\n"
+            "• Know basic RP rules (RDM, VDM, FailRP, Metagaming)\n"
+            "• Active daily in-game and on Discord\n"
+            "• Polite, mature, and unbiased attitude\n\n"
+            "Click **Apply for Staff** below to fill out the form."
+        ),
+        color=discord.Color.from_rgb(46, 204, 113)
+    )
+    emb.set_footer(text="Emerald Grand Roleplay | Staff Recruitment")
+    await interaction.channel.send(embed=emb, view=StaffApplyPanelView())
+    await interaction.response.send_message(f"✅ Staff panel posted! Applications will be sent to {target.mention}.", ephemeral=True)
+
 
 
 @bot.event
