@@ -488,7 +488,9 @@ class StaffApplyPart2Modal(discord.ui.Modal, title="EGRP Staff Application (Part
 
         cfg = load_staff_cfg()
         ch_id = cfg.get(str(interaction.guild_id))
-        ch = interaction.guild.get_channel(ch_id) if ch_id else interaction.channel
+        ch = interaction.guild.get_channel(ch_id) if ch_id else None
+        if not ch:
+            ch = next((c for c in interaction.guild.text_channels if "staff-app" in c.name.lower() or "application" in c.name.lower()), None) or interaction.channel
         if not ch:
             return await interaction.response.send_message("❌ Review channel not found. Ask Owner to run `/staffpanel` again.", ephemeral=True)
 
@@ -797,6 +799,17 @@ async def on_ready():
 
 
 @bot.event
+
+@bot.event
+async def on_invite_create(invite: discord.Invite):
+    if invite.guild:
+        invite_cache.setdefault(invite.guild.id, {})[invite.code] = invite.uses or 0
+
+@bot.event
+async def on_invite_delete(invite: discord.Invite):
+    if invite.guild and invite.guild.id in invite_cache:
+        invite_cache[invite.guild.id].pop(invite.code, None)
+
 async def on_member_join(member: discord.Member):
     g = member.guild
     try:
@@ -851,9 +864,10 @@ async def on_member_join(member: discord.Member):
     try:
         cfg = load_json(CONFIG_FILE)
         inv_ch_id = cfg.get("invite_channel_id")
-        if inv_ch_id:
-            ich = g.get_channel(inv_ch_id) or await bot.fetch_channel(inv_ch_id)
-            if ich:
+        ich = (g.get_channel(inv_ch_id) or await bot.fetch_channel(inv_ch_id)) if inv_ch_id else None
+        if not ich:
+            ich = next((c for c in g.text_channels if "invite" in c.name.lower()), None)
+        if ich:
                 emb = discord.Embed(
                     title="📥 Member Joined",
                     color=0x00E676,
