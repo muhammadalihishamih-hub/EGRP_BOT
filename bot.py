@@ -432,6 +432,7 @@ class SelfRoleView(discord.ui.View):
 
 # ==================== STAFF APPLICATION SYSTEM ====================
 STAFF_CONFIG_FILE = "staff_config.json"
+staff_part1_cache = {}
 
 def load_staff_cfg():
     try:
@@ -444,42 +445,47 @@ def save_staff_cfg(data):
     with open(STAFF_CONFIG_FILE, "w") as f:
         json.dump(data, f)
 
-class StaffApplyModal(discord.ui.Modal, title="EGRP Staff Application"):
-    q_name_age = discord.ui.TextInput(
-        label="1. In-Game Name & Real Age",
-        placeholder="Example: Jos_Perero | 19",
-        max_length=100,
+class StaffApplyPart2Modal(discord.ui.Modal, title="EGRP Staff Application (Part 2/2)"):
+    q6 = discord.ui.TextInput(
+        label="6. How to handle a toxic/abusive player?",
+        placeholder="Calmly warn, gather proof, or mute/punish?",
+        style=discord.TextStyle.paragraph,
+        max_length=350,
         required=True
     )
-    q_active_exp = discord.ui.TextInput(
-        label="2. Daily Active Time & RP Experience",
-        placeholder="Example: 4-5 hours daily | 1 year SA-MP RP",
+    q7 = discord.ui.TextInput(
+        label="7. What if your friend breaks a rule?",
+        placeholder="Will you punish them equally without bias?",
+        style=discord.TextStyle.paragraph,
+        max_length=350,
+        required=True
+    )
+    q8 = discord.ui.TextInput(
+        label="8. Two players argue with no proof?",
+        placeholder="How will you resolve a situation with no evidence?",
+        style=discord.TextStyle.paragraph,
+        max_length=350,
+        required=True
+    )
+    q9 = discord.ui.TextInput(
+        label="9. Why should we choose you as Staff?",
+        placeholder="Your strengths: patience, fairness, activity...",
+        style=discord.TextStyle.paragraph,
+        max_length=350,
+        required=True
+    )
+    q10 = discord.ui.TextInput(
+        label="10. Agree to follow all Owner rules?",
+        placeholder="Type 'Yes, I agree' and add any final note...",
         max_length=150,
-        required=True
-    )
-    q_rules = discord.ui.TextInput(
-        label="3. Explain Basic RP Rules (RDM, VDM, FailRP)",
-        placeholder="Write clearly in your own words...",
-        style=discord.TextStyle.paragraph,
-        max_length=400,
-        required=True
-    )
-    q_situation = discord.ui.TextInput(
-        label="4. How will you handle rule breakers?",
-        placeholder="If a player breaks rules or abuses, what will you do?",
-        style=discord.TextStyle.paragraph,
-        max_length=400,
-        required=True
-    )
-    q_why = discord.ui.TextInput(
-        label="5. Why should we choose you as Staff?",
-        placeholder="Tell us how you can help Emerald Grand Roleplay...",
-        style=discord.TextStyle.paragraph,
-        max_length=400,
         required=True
     )
 
     async def on_submit(self, interaction: discord.Interaction):
+        p1 = staff_part1_cache.pop(interaction.user.id, None)
+        if not p1:
+            return await interaction.response.send_message("❌ Session expired. Please click **Apply for Staff** again.", ephemeral=True)
+
         cfg = load_staff_cfg()
         ch_id = cfg.get(str(interaction.guild_id))
         ch = interaction.guild.get_channel(ch_id) if ch_id else interaction.channel
@@ -492,16 +498,81 @@ class StaffApplyModal(discord.ui.Modal, title="EGRP Staff Application"):
             timestamp=datetime.datetime.utcnow()
         )
         emb.set_author(name=f"{interaction.user} ({interaction.user.id})", icon_url=interaction.user.display_avatar.url)
-        emb.add_field(name="1. In-Game Name & Age", value=self.q_name_age.value, inline=False)
-        emb.add_field(name="2. Active Time & Experience", value=self.q_active_exp.value, inline=False)
-        emb.add_field(name="3. Basic RP Rules (RDM, VDM, FailRP)", value=self.q_rules.value, inline=False)
-        emb.add_field(name="4. Handling Rule Breakers", value=self.q_situation.value, inline=False)
-        emb.add_field(name="5. Why Choose You?", value=self.q_why.value, inline=False)
+        emb.add_field(name="1. In-Game Name, Level & Age", value=p1["q1"], inline=False)
+        emb.add_field(name="2. Timezone & Active Hours", value=p1["q2"], inline=False)
+        emb.add_field(name="3. Previous Staff Experience", value=p1["q3"], inline=False)
+        emb.add_field(name="4. RDM, VDM, MG & FailRP", value=p1["q4"], inline=False)
+        emb.add_field(name="5. Powergaming & FearRP", value=p1["q5"], inline=False)
+        emb.add_field(name="6. Handling Toxic Players", value=self.q6.value, inline=False)
+        emb.add_field(name="7. Friend Breaking Rules", value=self.q7.value, inline=False)
+        emb.add_field(name="8. Dispute With No Proof", value=self.q8.value, inline=False)
+        emb.add_field(name="9. Why Choose You?", value=self.q9.value, inline=False)
+        emb.add_field(name="10. Staff Rules Agreement", value=self.q10.value, inline=False)
         emb.add_field(name="Status", value="⏳ Pending Owner Review", inline=False)
         emb.set_footer(text=f"Applicant ID: {interaction.user.id}")
 
         await ch.send(embed=emb, view=StaffReviewView())
-        await interaction.response.send_message("✅ Your staff application has been submitted! The Server Owner will review it soon.", ephemeral=True)
+        await interaction.response.send_message("✅ Your complete 10-question staff application has been submitted! The Server Owner will review it soon.", ephemeral=True)
+
+class StaffPart2View(discord.ui.View):
+    def __init__(self, user_id: int):
+        super().__init__(timeout=600)
+        self.user_id = user_id
+
+    @discord.ui.button(label="Continue to Part 2 (Final Step)", style=discord.ButtonStyle.success, emoji="➡️")
+    async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("❌ This button is not for you.", ephemeral=True)
+        await interaction.response.send_modal(StaffApplyPart2Modal())
+
+class StaffApplyModal(discord.ui.Modal, title="EGRP Staff Application (Part 1/2)"):
+    q1 = discord.ui.TextInput(
+        label="1. In-Game Name, Level & Real Age",
+        placeholder="Example: Jos_Perero | Level 5 | 19",
+        max_length=100,
+        required=True
+    )
+    q2 = discord.ui.TextInput(
+        label="2. Timezone & Daily Active Hours",
+        placeholder="Example: India (IST) | 4-5 hours daily",
+        max_length=120,
+        required=True
+    )
+    q3 = discord.ui.TextInput(
+        label="3. Previous Staff / Admin Experience",
+        placeholder="List previous servers/ranks or write 'None'",
+        style=discord.TextStyle.paragraph,
+        max_length=300,
+        required=True
+    )
+    q4 = discord.ui.TextInput(
+        label="4. Define: RDM, VDM, MG & FailRP",
+        placeholder="Explain each rule clearly in your own words...",
+        style=discord.TextStyle.paragraph,
+        max_length=400,
+        required=True
+    )
+    q5 = discord.ui.TextInput(
+        label="5. Explain Powergaming & FearRP",
+        placeholder="Define both with a short example...",
+        style=discord.TextStyle.paragraph,
+        max_length=400,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        staff_part1_cache[interaction.user.id] = {
+            "q1": self.q1.value,
+            "q2": self.q2.value,
+            "q3": self.q3.value,
+            "q4": self.q4.value,
+            "q5": self.q5.value,
+        }
+        await interaction.response.send_message(
+            "✅ **Part 1 saved!** Click the button below to complete **Part 2 (Questions 6–10)**:",
+            view=StaffPart2View(interaction.user.id),
+            ephemeral=True
+        )
 
 class StaffReviewView(discord.ui.View):
     def __init__(self):
