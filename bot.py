@@ -465,14 +465,14 @@ class StaffApplyModal(discord.ui.Modal, title="EGRP Staff Application"):
         required=True
     )
     q_situation = discord.ui.TextInput(
-        label="4. If a player breaks rules/abuses, what will you do?",
-        placeholder="How will you handle the situation fairly?",
+        label="4. How will you handle rule breakers?",
+        placeholder="If a player breaks rules or abuses, what will you do?",
         style=discord.TextStyle.paragraph,
         max_length=400,
         required=True
     )
     q_why = discord.ui.TextInput(
-        label="5. Why should we choose you as EGRP Staff?",
+        label="5. Why should we choose you as Staff?",
         placeholder="Tell us how you can help Emerald Grand Roleplay...",
         style=discord.TextStyle.paragraph,
         max_length=400,
