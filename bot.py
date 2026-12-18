@@ -1626,3 +1626,108 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+
+# === EGRP_ADMIN_LOG_WATCHER ===
+import ftplib
+import io
+import re
+from datetime import datetime, timezone, timedelta
+
+EGRP_ADMIN_LOG_CH = 1583602435648135199
+EGRP_FTP_HOST = "eu1.ultra-h.com"
+EGRP_FTP_USER = "server714_Fazal"
+EGRP_FTP_PASS = "ava12345"
+EGRP_IST = timezone(timedelta(hours=5, minutes=30))
+_egrp_watcher_started = False
+
+def _egrp_fetch_admin_lines():
+    buf = io.BytesIO()
+    with ftplib.FTP(EGRP_FTP_HOST, timeout=10) as ftp:
+        ftp.login(EGRP_FTP_USER, EGRP_FTP_PASS)
+        for fname in ("scriptfiles/egrp_admin_log.txt", "server_log.txt"):
+            try:
+                tmp = io.BytesIO()
+                ftp.retrbinary(f"RETR {fname}", tmp.write)
+                buf.write(tmp.getvalue() + b"\n")
+            except Exception:
+                pass
+    text = buf.getvalue().decode("latin1", errors="ignore")
+    out = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if "AdmCmd:" in line or "[ADMCMD]" in line:
+            # Remove SA-MP timestamp prefix like [12:34:56]
+            clean = re.sub(r"^\[\d{2}:\d{2}:\d{2}\]\s*", "", line)
+            out.append(clean)
+    return out
+
+def _egrp_build_admin_embed(entry: str):
+    low = entry.lower()
+    if any(k in low for k in ("ban", "kick", "jail", "prison", "warn", "slap", "freeze", "remove", "delete")):
+        color, tag = 0xEF4444, "MODERATION"
+    elif any(k in low for k in ("makeadmin", "makeleader", "editfaction", "locker", "fgarage", "give", "set", "money", "cash")):
+        color, tag = 0xF59E0B, "MANAGEMENT"
+    elif any(k in low for k in ("goto", "gethere", "tp", "spec", "recon", "int", "world", "pos")):
+        color, tag = 0x3B82F6, "TELEPORT"
+    elif "mysql error" in low:
+        color, tag = 0xDC2626, "SYSTEM ALERT"
+    else:
+        color, tag = 0x10B981, "ADMIN ACTION"
+
+    body = re.sub(r"^AdmCmd:\s*", "", entry).strip()
+    now_ist = datetime.now(EGRP_IST).strftime("%d %b %Y • %I:%M:%S %p IST")
+
+    emb = discord.Embed(
+        title=f"🛡️ {tag}",
+        description=f"```yaml\n{body}\n```",
+        color=color,
+    )
+    emb.set_author(name="EMERALD GRAND ROLEPLAY • ADMIN LOG")
+    emb.set_footer(text=f"EGRP Live Audit • {now_ist}")
+    return emb
+
+async def _egrp_admin_log_loop():
+    await bot.wait_until_ready()
+    ch = bot.get_channel(EGRP_ADMIN_LOG_CH)
+    if ch is None:
+        try:
+            ch = await bot.fetch_channel(EGRP_ADMIN_LOG_CH)
+        except Exception as e:
+            print(f"[EGRP ADMIN LOG] Cannot access channel {EGRP_ADMIN_LOG_CH}: {e}")
+            return
+
+    last_lines = None
+    while not bot.is_closed():
+        try:
+            lines = await asyncio.to_thread(_egrp_fetch_admin_lines)
+            if last_lines is None:
+                last_lines = len(lines)
+                print(f"[EGRP ADMIN LOG] Watcher active. Baseline={last_lines} lines.")
+            elif len(lines) < last_lines:
+                # Log file rotated/restarted
+                last_lines = len(lines)
+            elif len(lines) > last_lines:
+                new_entries = lines[last_lines:]
+                last_lines = len(lines)
+                for entry in new_entries[-10:]:
+                    await ch.send(embed=_egrp_build_admin_embed(entry))
+                    await asyncio.sleep(0.5)
+        except Exception as e:
+            print(f"[EGRP ADMIN LOG] Poll error: {e}")
+        await asyncio.sleep(15)
+
+@bot.command(name="testadminlog")
+async def _egrp_test_admin_log(ctx):
+    ch = bot.get_channel(EGRP_ADMIN_LOG_CH) or await bot.fetch_channel(EGRP_ADMIN_LOG_CH)
+    await ch.send(embed=_egrp_build_admin_embed("AdmCmd: Jos Perero has adjusted the locker point of faction ID 2."))
+    await ctx.send("✅ Test admin log sent!")
+
+@bot.listen("on_ready")
+async def _egrp_start_admin_watcher():
+    global _egrp_watcher_started
+    if not _egrp_watcher_started:
+        _egrp_watcher_started = True
+        asyncio.create_task(_egrp_admin_log_loop())
+# === END EGRP_ADMIN_LOG_WATCHER ===
