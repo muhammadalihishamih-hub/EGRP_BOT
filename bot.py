@@ -805,15 +805,26 @@ async def on_invite_create(invite: discord.Invite):
     if invite.guild:
         invite_cache.setdefault(invite.guild.id, {})[invite.code] = invite.uses or 0
 
+
+async def _egrp_get_ch(guild: discord.Guild, ch_id: int):
+    ch = guild.get_channel(ch_id)
+    if ch is None:
+        try:
+            ch = await bot.fetch_channel(ch_id)
+        except Exception as e:
+            print(f"[EGRP] fetch_channel({ch_id}) failed: {e}")
+    return ch
+
 @bot.event
 async def on_invite_delete(invite: discord.Invite):
     if invite.guild and invite.guild.id in invite_cache:
         invite_cache[invite.guild.id].pop(invite.code, None)
 
 async def on_member_join(member: discord.Member):
+    print(f"[EGRP JOIN] {member} joined {member.guild.name}")
     g = member.guild
     try:
-        wch = g.get_channel(1578381754807615632) or await bot.fetch_channel(1578381754807615632)
+        wch = (await _egrp_get_ch(g, 1578381754807615632)) or await bot.fetch_channel(1578381754807615632)
         if wch:
             emb = discord.Embed(
                 title="\U0001f451 Welcome to Emerald Grand Roleplay [EGRP]!",
@@ -829,7 +840,7 @@ async def on_member_join(member: discord.Member):
             )
             emb.set_thumbnail(url=member.display_avatar.url)
             emb.set_footer(text="EMERALD GRAND ROLEPLAY [EGRP] \u2022 Enjoy your stay!")
-            if os.path.exists("welcome.png"):
+            if os.path.exists("welcome.png") and os.path.getsize("welcome.png") > 0:
                 f = discord.File("welcome.png", filename="welcome.png")
                 emb.set_image(url="attachment://welcome.png")
                 await wch.send(content=f"Welcome {member.mention}!", embed=emb, file=f)
@@ -864,7 +875,7 @@ async def on_member_join(member: discord.Member):
     try:
         cfg = load_json(CONFIG_FILE)
         inv_ch_id = cfg.get("invite_channel_id")
-        ich = (g.get_channel(inv_ch_id) or await bot.fetch_channel(inv_ch_id)) if inv_ch_id else None
+        ich = ((await _egrp_get_ch(g, inv_ch_id)) or await bot.fetch_channel(inv_ch_id)) if inv_ch_id else None
         if not ich:
             ich = next((c for c in g.text_channels if "invite" in c.name.lower()), None)
         if ich:
@@ -936,7 +947,7 @@ async def self_role_panel(
         color=0x00E676,
     )
     emb.set_footer(text="Emerald Grand Roleplay [EGRP] Self-Role System")
-    if os.path.exists("welcome.png"):
+    if os.path.exists("welcome.png") and os.path.getsize("welcome.png") > 0:
         f = discord.File("welcome.png", filename="welcome.png")
         emb.set_image(url="attachment://welcome.png")
         await interaction.channel.send(embed=emb, file=f, view=SelfRoleView())
