@@ -1637,8 +1637,8 @@ from datetime import datetime, timezone, timedelta
 
 EGRP_ADMIN_LOG_CH = 1583602435648135199
 EGRP_FTP_HOST = "eu1.ultra-h.com"
-EGRP_FTP_USER = "server714_Fazal"
-EGRP_FTP_PASS = "ava12345"
+EGRP_FTP_USER = "server812_JOS720"
+EGRP_FTP_PASS = "3wkf97vh05"
 EGRP_IST = timezone(timedelta(hours=5, minutes=30))
 _egrp_watcher_started = False
 
